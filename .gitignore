@@ -1,0 +1,13 @@
+# Données, bases et modèles : volumineux, reproductibles ou non redistribuables
+data/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Secrets et réglages locaux
+.streamlit/secrets.toml
+.claude/
+.env
