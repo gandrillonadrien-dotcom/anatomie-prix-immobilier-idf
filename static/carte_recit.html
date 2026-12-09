@@ -1,0 +1,539 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Carte du récit</title>
+<style>
+:root { --fond:__FOND__; --texte:__TEXTE__; --texte2:__TEXTE2__; --texte3:__TEXTE3__;
+  --bord:__BORD__; --recit:__RECIT__; --sur-recit:__SUR_RECIT__; --garde:__GARDE__;
+  --sort:__SORT__; --voile:__VOILE__; --z:__ZOOM__; --titres:__POLICE_TITRE__; }
+* { box-sizing:border-box; }
+html, body { margin:0; height:100%; overflow:hidden; background:var(--fond); color:var(--texte);
+  font-family:__POLICE__, "Segoe UI", system-ui, sans-serif; -webkit-font-smoothing:antialiased; }
+button { font:inherit; color:inherit; background:none; border:0; padding:0; cursor:pointer; }
+
+/* La scène : la carte occupe tout, le récit et la frise sont posés dessus */
+#scene { position:absolute; inset:0; overflow:hidden;
+  background:radial-gradient(115% 95% at 64% 44%, __HALO__ 0%, var(--fond) 52%, __BORD_SCENE__ 100%); }
+#carte { position:absolute; inset:0; }
+#voile { position:absolute; inset:0; pointer-events:none;
+  background:
+    linear-gradient(90deg, rgba(var(--voile),.94) 0, rgba(var(--voile),.78) calc(250px * var(--z)),
+                    rgba(var(--voile),0) calc(470px * var(--z))),
+    linear-gradient(0deg, rgba(var(--voile),.92) 0, rgba(var(--voile),.55) calc(84px * var(--z)),
+                    rgba(var(--voile),0) calc(150px * var(--z))); }
+
+/* Récit, en haut à gauche */
+#recit { position:absolute; left:calc(30px * var(--z)); top:calc(24px * var(--z)); width:336px;
+  zoom:var(--z); pointer-events:none; }
+#etape { font-size:11px; font-weight:650; letter-spacing:.16em; text-transform:uppercase;
+  color:var(--recit); display:flex; align-items:center; gap:10px; }
+#etape::before { content:""; width:22px; height:1px; background:var(--recit); opacity:.8; }
+#nom { margin:16px 0 0; font-family:var(--titres); font-weight:600; font-size:23px;
+  line-height:1.15; letter-spacing:-.005em; text-wrap:balance; }
+#chiffre { margin-top:12px; display:flex; align-items:baseline; gap:10px; }
+#compte { font-family:var(--titres); font-weight:600; font-size:58px; line-height:1;
+  letter-spacing:-.02em; font-variant-numeric:tabular-nums lining-nums; }
+#unite { font-size:13px; color:var(--texte2); }
+#delta { margin-top:10px; height:24px; display:inline-flex; align-items:center; gap:7px;
+  padding:0 10px; border-radius:12px; font-size:12.5px; font-weight:600;
+  font-variant-numeric:tabular-nums; color:var(--sort);
+  background:color-mix(in srgb, var(--sort) 14%, transparent);
+  transition:opacity .35s; }
+#delta.vide { opacity:0; }
+#delta::before { content:""; width:6px; height:6px; border-radius:50%; background:var(--sort); }
+#texte { margin:8px 0 0; font-size:14px; line-height:1.5; color:var(--texte2); }
+#texte b { color:var(--texte); font-weight:600; }
+#recit.change #nom, #recit.change #texte, #recit.change #etape { animation:monte .5s cubic-bezier(.2,.7,.2,1) both; }
+#recit.change #texte { animation-delay:.07s; }
+@keyframes monte { from { opacity:0; transform:translateY(7px); } to { opacity:1; transform:none; } }
+
+/* Classement des départements (au relief) */
+#classement { margin-top:12px; display:none; }
+.dp { display:grid; grid-template-columns:118px 1fr 62px; align-items:center; gap:9px;
+  height:20px; font-size:12.5px; color:var(--texte2); }
+.dp .j { height:6px; border-radius:3px; background:color-mix(in srgb, var(--texte3) 18%, transparent); overflow:hidden; }
+.dp .j i { display:block; height:100%; width:0; border-radius:3px; transition:width 1.1s cubic-bezier(.2,.7,.2,1); }
+.dp .v { text-align:right; color:var(--texte); font-weight:600; font-variant-numeric:tabular-nums; }
+#rapport { margin-top:8px; font-size:12.5px; color:var(--texte2); }
+#rapport b { color:var(--recit); font-weight:650; }
+body.relief #classement { display:block; }
+body.relief #delta { display:none; }
+body.relief #nom { margin-top:12px; }
+body.relief.serre #texte { display:none; }
+
+/* Légende, en haut à droite */
+#legende { position:absolute; right:calc(22px * var(--z)); top:calc(20px * var(--z)); zoom:var(--z);
+  font-size:12px; color:var(--texte2); pointer-events:none; text-align:right; }
+#leg-points { display:flex; gap:16px; justify-content:flex-end; }
+#leg-points span { display:inline-flex; align-items:center; gap:7px; }
+#leg-points i { width:7px; height:7px; border-radius:50%; }
+#leg-prix { display:none; width:280px; }
+#leg-prix .t { font-size:10.5px; letter-spacing:.14em; text-transform:uppercase; color:var(--texte3); }
+#leg-prix .r { margin-top:7px; height:8px; border-radius:4px; background:__DEGRADE_CSS__; }
+#leg-prix .g { position:relative; height:18px; margin-top:5px; font-size:11px;
+  font-variant-numeric:tabular-nums; color:var(--texte2); }
+#leg-prix .g span { position:absolute; top:0; transform:translateX(-50%); white-space:nowrap; }
+#leg-prix .g span::before { content:""; position:absolute; left:50%; display:none; top:-5px; width:1px; height:4px;
+  background:var(--texte3); }
+#leg-prix .a { margin-top:6px; font-size:11px; line-height:1.55; color:var(--texte3); }
+body.relief #leg-points { display:none; }
+body.relief #leg-prix { display:block; }
+
+/* Étiquettes posées sur la carte */
+#etiquettes { position:absolute; inset:0; pointer-events:none; overflow:hidden; }
+.dep, .eau, .rep { position:absolute; left:0; top:0; white-space:nowrap; will-change:transform; }
+.dep { font-size:10.5px; font-weight:600; letter-spacing:.18em; text-transform:uppercase;
+  color:var(--texte2); transition:opacity .5s; padding:2px 5px 2px 7px; border-radius:4px;
+  background:rgba(var(--voile),.62); }
+.dep.paris { color:var(--recit); }
+.eau { font-size:11px; font-style:italic; letter-spacing:.06em; color:__EAU_TEXTE__;
+  transition:opacity .5s; text-shadow:0 0 5px var(--fond); }
+body.relief .dep, body.relief .eau { opacity:0; }
+.rep { display:flex; flex-direction:column; align-items:center; opacity:0; transition:opacity .35s; }
+.rep.vu { opacity:1; }
+.rep .e { display:flex; align-items:baseline; gap:7px; padding:3px 9px 4px; border-radius:11px;
+  background:rgba(var(--voile),.78); border:1px solid color-mix(in srgb, var(--texte3) 30%, transparent);
+  backdrop-filter:blur(3px); }
+.rep .n { font-size:11.5px; font-weight:600; color:var(--texte); }
+.rep .p { font-size:11.5px; font-weight:500; color:var(--texte2); font-variant-numeric:tabular-nums; }
+.rep .f { width:1px; height:15px; background:color-mix(in srgb, var(--texte) 55%, transparent); }
+.rep .o { width:5px; height:5px; border-radius:50%; background:var(--texte);
+  box-shadow:0 0 0 2px rgba(var(--voile),.55); }
+
+/* Frise des étapes, en bas */
+#frise { position:absolute; left:calc(30px * var(--z)); right:calc(30px * var(--z));
+  bottom:calc(16px * var(--z)); zoom:var(--z); display:flex; align-items:flex-end; gap:16px; }
+#lecture { flex:none; width:38px; height:38px; margin-bottom:28px; border-radius:50%;
+  border:1px solid color-mix(in srgb, var(--texte3) 55%, transparent); display:grid; place-items:center;
+  transition:background .2s, border-color .2s; }
+#lecture:hover { background:color-mix(in srgb, var(--recit) 16%, transparent); border-color:var(--recit); }
+#lecture svg { width:14px; height:14px; fill:var(--texte); }
+#lecture .pause, #lecture.joue .jouer { display:none; }
+#lecture.joue .pause { display:block; }
+#lecture:focus-visible, .c:focus-visible { outline:2px solid var(--recit); outline-offset:3px; }
+#cases { flex:1; display:grid; grid-auto-flow:column; grid-auto-columns:1fr; gap:7px; }
+.c { display:flex; flex-direction:column; text-align:left; min-width:0; }
+.c .h { position:relative; height:34px; margin-top:16px; }
+.c .h i { position:absolute; left:0; right:0; bottom:0; border-radius:2px 2px 0 0; }
+.c .h .q { background:repeating-linear-gradient(135deg, var(--sort) 0 2px, transparent 2px 5px);
+  opacity:0; transition:opacity .4s; }
+.c .h .m { background:var(--garde); opacity:.26; transition:opacity .4s, background .4s; }
+.c .h .x { position:absolute; left:0; bottom:calc(var(--y) + 3px); font-size:10.5px; font-weight:600;
+  color:var(--texte3); font-variant-numeric:tabular-nums; transition:color .4s; }
+.c .l { margin-top:6px; padding-top:6px; height:35px; overflow:hidden; font-size:10.5px; line-height:1.3;
+  color:var(--texte3); border-top:2px solid color-mix(in srgb, var(--texte3) 28%, transparent);
+  transition:color .4s, border-color .4s; }
+.c .l b { font-weight:650; margin-right:4px; }
+.c:hover .h .m { opacity:.5; }
+.c:hover .l { color:var(--texte2); }
+.c.fait .h .m { opacity:.5; }
+.c.fait .l { border-top-color:color-mix(in srgb, var(--garde) 70%, transparent); }
+.c.on .h .m { background:var(--recit); opacity:1; }
+.c.on .h .q { opacity:.95; }
+.c.on .h .x { color:var(--texte); }
+.c.on .l { color:var(--texte); border-top-color:var(--recit); }
+.c.fin .h { display:flex; align-items:flex-end; gap:2px; }
+.c.fin .h u { flex:1; border-radius:1.5px 1.5px 0 0; opacity:.45; transition:opacity .4s; }
+.c.fin:hover .h u, .c.fin.on .h u { opacity:1; }
+
+.deck-tooltip { font-family:inherit !important; }
+@media (max-width:900px) { #recit { width:280px; } #nom { font-size:22px; } #compte { font-size:40px; }
+  .c .l { font-size:9.5px; } #legende { display:none; } }
+@media (max-width:600px) {
+  #recit { left:14px; right:14px; top:12px; width:auto; }
+  #nom { font-size:18px; margin-top:8px; } #compte { font-size:32px; } #chiffre { margin-top:6px; }
+  #voile { background:linear-gradient(180deg, rgba(var(--voile),.96) 0, rgba(var(--voile),.85) 34%,
+    rgba(var(--voile),0) 46%), linear-gradient(0deg, rgba(var(--voile),.92) 0, rgba(var(--voile),0) 130px); }
+  #frise { left:10px; right:10px; gap:8px; } #legende { display:none; } }
+@media (prefers-reduced-motion:reduce) { * { animation:none !important; transition:none !important; } }
+</style>
+</head>
+<body>
+<div id="scene">
+  <div id="carte"></div>
+  <div id="voile"></div>
+  <div id="etiquettes"></div>
+  <div id="recit">
+    <div id="etape"></div>
+    <div id="chiffre"><span id="compte"></span><span id="unite">lignes</span></div>
+    <div><span id="delta" class="vide"></span></div>
+    <h1 id="nom"></h1>
+    <p id="texte"></p>
+    <div id="classement"></div>
+  </div>
+  <div id="legende">
+    <div id="leg-points">
+      <span><i style="background:var(--garde)"></i>ligne conservée</span>
+      <span><i style="background:var(--sort)"></i>écartée à cette étape</span>
+    </div>
+    <div id="leg-prix">
+      <div class="t">Prix médian au m²</div>
+      <div class="r"></div>
+      <div class="g" id="graduations"></div>
+      <div class="a">hauteur d'une alvéole = son prix<br>glisser pour tourner · molette pour zoomer</div>
+    </div>
+  </div>
+  <div id="frise">
+    <button id="lecture" aria-label="Lecture automatique" title="Lecture automatique">
+      <svg class="jouer" viewBox="0 0 14 14"><path d="M3 1.5v11l9-5.5z"/></svg>
+      <svg class="pause" viewBox="0 0 14 14"><path d="M2.5 1.5h3v11h-3zM8.5 1.5h3v11h-3z"/></svg>
+    </button>
+    <div id="cases"></div>
+  </div>
+</div>
+<script>/*__DECK_JS__*/</script>
+<script>
+const ETAPES = __ETAPES__;          // [{nom, lignes, texte}] : les 8 étapes du nettoyage
+const P = __POINTS__;               // [lon, lat, etape_sortie, …] (échantillon de lignes DVF)
+const DEPS = __DEPARTEMENTS__;      // contours des 8 départements (GeoJSON)
+const EAU = __EAU__;                // Seine, Marne, Yonne (GeoJSON)
+const ALV = __ALVEOLES__;           // [lon, lat, prix, ventes, r, v, b, éloignement 0–1, n° commune]
+const COMMUNES = __COMMUNES__;      // noms des communes des alvéoles
+const REPERES = __REPERES__;        // [{n, p, pos: [lon, lat], prix}] par priorité
+const RELIEF = __RELIEF__;          // {nom, texte, ventes, rapport, plafond, graduations, classement}
+const C = __COULEURS__;             // couleurs RVBA des couches
+const SOMBRE = __SOMBRE__;
+const ECH = 0.5;                   // mètres de hauteur par euro au m²
+const NB = ETAPES.length + 1, FIN = NB;   // 8 étapes, puis le relief
+const DUREE_RELIEF = 2600;          // ms : les alvéoles se lèvent du centre vers la périphérie
+
+const n = P.length / 3;
+const pts = new Array(n);
+for (let i = 0; i < n; i++) pts[i] = {x: P[3 * i], y: P[3 * i + 1], s: P[3 * i + 2]};
+const cours = [];
+EAU.features.forEach(f => f.geometry.coordinates.forEach(c => cours.push({nom: f.properties.nom, c})));
+
+let k = 1;                 // étape affichée : 1 = lignes brutes … 8, 9 = relief des prix
+let lecture = null, rotation = null, tourne = false;
+let levee = 0, anim = null; // avancement de la levée du relief (0 → 1)
+const fmt = v => Math.round(v).toLocaleString("fr-FR").replace(/[  ]/g, " ");
+const $ = id => document.getElementById(id);
+
+// Étape k : une ligne est « gardée » si elle sort après k, « écartée à cette étape »
+// si elle sort exactement à k, invisible si elle est sortie avant. Deux couches :
+// les lignes gardées (des lumières qui s'additionnent) et, par-dessus, les écartées.
+const INVISIBLE_G = [C.garde[0], C.garde[1], C.garde[2], 0];
+const INVISIBLE_S = [C.sort[0], C.sort[1], C.sort[2], 0];
+function couleurGarde(d) {
+  // au relief, les ventes retenues restent au sol, en veilleuse
+  if (k === FIN) return d.s > ETAPES.length ? [C.garde[0], C.garde[1], C.garde[2], C.sol] : INVISIBLE_G;
+  return d.s > k ? C.garde : INVISIBLE_G;
+}
+const couleurSort = d => d.s === k && k !== FIN ? C.sort : INVISIBLE_S;
+// Mélange additif (fond sombre) : là où les lignes se superposent, la lumière monte
+// du bleu au blanc, comme une vue de nuit.
+const ADDITIF = {depthTest: false, blend: true, blendColorOperation: "add", blendAlphaOperation: "add",
+                 blendColorSrcFactor: "src-alpha", blendColorDstFactor: "one",
+                 blendAlphaSrcFactor: "one", blendAlphaDstFactor: "one"};
+// Hauteur d'une alvéole pendant la levée : le centre part le premier
+function hauteur(d) {
+  const u = Math.max(0, Math.min(1, (levee - d[7] * 0.6) / 0.4));
+  return Math.min(d[2], RELIEF.plafond) * (1 - Math.pow(1 - u, 3));
+}
+
+function couches() {
+  const relief = k === FIN;
+  return [
+    new deck.GeoJsonLayer({
+      id: "region", data: DEPS, stroked: true, filled: true,
+      getFillColor: C.plaque, getLineColor: f => f.properties.code === "75" ? C.paris : C.trait,
+      getLineWidth: f => f.properties.code === "75" ? 1.4 : 0.9, lineWidthUnits: "pixels",
+      parameters: {depthTest: false}
+    }),
+    new deck.PathLayer({
+      id: "eau", data: cours, getPath: d => d.c, getColor: C.eau, widthUnits: "pixels",
+      getWidth: d => d.nom === "Seine" ? 2.4 : d.nom === "Marne" ? 1.7 : 1.3,
+      capRounded: true, jointRounded: true, parameters: {depthTest: false}
+    }),
+    new deck.ScatterplotLayer({
+      id: "lignes", data: pts, getPosition: d => [d.x, d.y],
+      getFillColor: couleurGarde, getRadius: C.rayon, radiusUnits: "pixels",
+      updateTriggers: {getFillColor: k}, transitions: {getFillColor: 700},
+      parameters: SOMBRE ? ADDITIF : {depthTest: false}
+    }),
+    new deck.ScatterplotLayer({
+      id: "ecartees", data: pts, getPosition: d => [d.x, d.y],
+      getFillColor: couleurSort, getRadius: C.rayonSort, radiusUnits: "pixels",
+      updateTriggers: {getFillColor: k}, transitions: {getFillColor: 700},
+      parameters: SOMBRE ? ADDITIF : {depthTest: false}
+    }),
+    new deck.ColumnLayer({
+      id: "relief", data: ALV, visible: relief || levee > 0, diskResolution: 6, angle: 30,
+      radius: __RAYON__, coverage: 0.93, extruded: true, flatShading: true,
+      pickable: relief, autoHighlight: true, highlightColor: C.survol, elevationScale: ECH,
+      getPosition: d => [d[0], d[1]], getElevation: hauteur,
+      getFillColor: d => [d[4], d[5], d[6]],
+      updateTriggers: {getElevation: levee},
+      material: {ambient: 0.58, diffuse: 0.5, shininess: 12, specularColor: [30, 32, 44]}
+    })
+  ];
+}
+
+// Éclairage : une lumière chaude de trois quarts, un contre-jour froid
+const eclairage = new deck.LightingEffect({
+  ambiante: new deck.AmbientLight({color: [255, 255, 255], intensity: SOMBRE ? 1.0 : 1.35}),
+  cle: new deck.DirectionalLight({color: [255, 240, 220], intensity: SOMBRE ? 1.05 : 0.9,
+                                  direction: [-0.55, -0.85, -0.9]}),
+  contre: new deck.DirectionalLight({color: [170, 195, 255], intensity: 0.35,
+                                     direction: [0.8, 0.55, -0.35]})
+});
+
+// Pas de fond de carte en ligne : contours, cours d'eau et données suffisent, et la
+// carte fonctionne sans Internet. La marge de gauche est réservée au récit.
+const zone = $("carte");
+const Z = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--z")) || 1;
+let marges, VUE_PLAT, VUE_RELIEF;
+function cadrer() {
+  const w = zone.clientWidth, h = zone.clientHeight;
+  // téléphone : le récit occupe le haut, la carte se cale dessous
+  marges = {left: w > 900 ? Math.round(Math.min(400 * Z, w * 0.34)) : 0, right: 0,
+            top: w <= 600 ? Math.round(h * 0.36) : 0,
+            bottom: Math.round(96 * Z)};
+  const v = new deck.WebMercatorViewport({width: Math.max(200, w - marges.left),
+                                          height: Math.max(200, h - marges.bottom - marges.top)})
+    .fitBounds([[1.44, 48.12], [3.56, 49.24]], {padding: Math.round(16 * Z)});
+  VUE_PLAT = {longitude: v.longitude, latitude: v.latitude, zoom: v.zoom, pitch: 0, bearing: 0};
+  VUE_RELIEF = {longitude: 2.40, latitude: 48.79, zoom: v.zoom + 0.82, pitch: 51, bearing: -14};
+}
+function ajuster() {
+  document.body.classList.remove("serre");
+  if (!document.body.classList.contains("relief")) return;
+  const serre = $("recit").getBoundingClientRect().bottom > $("frise").getBoundingClientRect().top - 6;
+  document.body.classList.toggle("serre", serre);
+}
+cadrer();
+const vues = () => [new deck.MapView({padding: marges})];
+// (un vrai déplacement seulement : le navigateur envoie aussi des « mousemove »
+// sans mouvement quand la page défile sous le pointeur)
+let sx = null, sy = null;
+zone.addEventListener("mousemove", e => {
+  if (sx !== null && Math.hypot(e.clientX - sx, e.clientY - sy) > 2) figer();
+  sx = e.clientX; sy = e.clientY;
+});
+const FIGE = {dragPan: false, dragRotate: false, scrollZoom: false, doubleClickZoom: false,
+              touchZoom: false, touchRotate: false, keyboard: false};
+
+const carte = new deck.DeckGL({
+  container: "carte", views: vues(), initialViewState: VUE_PLAT, controller: FIGE,
+  layers: couches(), effects: [eclairage],
+  getTooltip: ({object}) => object && Array.isArray(object) && k === FIN ? {
+    html: `<div style="font-weight:600;margin-bottom:2px">${COMMUNES[object[8]] || ""}</div>` +
+          `<span style="font-variant-numeric:tabular-nums">${fmt(Math.round(object[2] / 10) * 10)} €/m²</span>` +
+          ` <span style="opacity:.7">· ${object[3]} ventes</span>`,
+    style: {background: `rgba(${C.voile},.94)`, color: "__TEXTE__", border: "1px solid __BORD__",
+            borderRadius: "8px", padding: "7px 10px", fontSize: (12.5 * Z) + "px"}
+  } : null,
+  onDragStart: () => arreterRotation(),
+  onAfterRender: () => placer()
+});
+
+// ── Étiquettes HTML, replacées à chaque image (nettes, typographiées) ──────────
+const cal = $("etiquettes");
+function creer(cls, html, pos, z) {
+  const e = document.createElement("div");
+  e.className = cls; e.innerHTML = html; cal.appendChild(e);
+  return {e, pos, z: z || 0, w: 0, h: 0};
+}
+const etqDeps = DEPS.features.map(f => creer("dep" + (f.properties.code === "75" ? " paris" : ""),
+                                             ["92", "93", "94"].includes(f.properties.code) ? f.properties.code : f.properties.nom,
+                                             f.properties.etiquette));
+const etqEau = (EAU.noms || []).map(x => creer("eau", x.nom, x.pos));
+const etqRep = REPERES.map(r => creer("rep",
+  `<span class="e"><span class="n">${r.n}</span><span class="p">${r.p}</span></span>` +
+  `<span class="f"></span><span class="o"></span>`, r.pos, Math.min(r.prix, RELIEF.plafond) * ECH));
+let cleVue = "";
+function placer() {
+  const vp = carte.getViewports()[0];
+  if (!vp) return;
+  const relief = k === FIN;
+  const cle = [vp.longitude, vp.latitude, vp.zoom, vp.pitch, vp.bearing, vp.width, vp.height,
+               relief, levee >= 1].join("|");
+  if (cle === cleVue) return;
+  cleVue = cle;
+  if (!relief) {
+    etqDeps.concat(etqEau).forEach(o => {
+      const [x, y] = vp.project(o.pos);
+      o.e.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`;
+    });
+    etqRep.forEach(o => o.e.classList.remove("vu"));
+    return;
+  }
+  // repères : chacun au sommet de sa colonne ; on masque ceux qui se chevauchent,
+  // dans l'ordre de priorité
+  // le récit, la légende et la frise sont des zones interdites
+  const poses = ["recit", "legende", "frise"].map(id => {
+    const c = $(id).getBoundingClientRect();
+    return {x0: c.left - 8, x1: c.right + 8, y0: c.top - 8, y1: c.bottom + 8};
+  });
+  etqRep.forEach(o => {
+    if (!o.w) { o.w = o.e.offsetWidth; o.h = o.e.offsetHeight; }
+    const [x, y] = vp.project([o.pos[0], o.pos[1], o.z]);
+    o.e.style.transform = `translate(${x - o.w / 2}px, ${y - o.h + 2}px)`;
+    const b = {x0: x - o.w / 2 - 6, x1: x + o.w / 2 + 6, y0: y - o.h - 4, y1: y - 14};
+    const dehors = b.x0 < 4 || b.x1 > vp.width - 4 || b.y0 < 4 || y > vp.height - marges.bottom;
+    const gene = poses.some(q => b.x0 < q.x1 && b.x1 > q.x0 && b.y0 < q.y1 && b.y1 > q.y0);
+    const vu = levee >= 1 && !dehors && !gene;
+    if (vu) poses.push(b);
+    o.e.classList.toggle("vu", vu);
+  });
+}
+
+// ── Caméra ───────────────────────────────────────────────────────────────────
+function arreterRotation() { if (rotation) { clearTimeout(rotation); rotation = null; } tourne = false; }
+// Dès que la souris bouge sur la carte, le travelling s'arrête net : on peut
+// désigner une alvéole sans qu'elle se dérobe.
+const figer = () => arreterRotation();
+// Lent travelling autour de Paris, image par image (40° en 34 s)
+function tourner() {
+  const t0 = performance.now();
+  tourne = true;
+  (function pas() {
+    if (!tourne) return;
+    const u = Math.min(1, (performance.now() - t0) / 34000);
+    carte.setProps({initialViewState: {...VUE_RELIEF, bearing: VUE_RELIEF.bearing + 40 * u}});
+    if (u < 1) requestAnimationFrame(pas); else tourne = false;
+  })();
+}
+function camera(relief) {
+  arreterRotation();
+  if (relief) {
+    carte.setProps({controller: true,
+      initialViewState: {...VUE_RELIEF, transitionDuration: 2200,
+                         transitionInterpolator: new deck.FlyToInterpolator()}});
+    // puis le travelling, jusqu'au premier geste de la souris
+    rotation = setTimeout(tourner, 2500);
+  } else {
+    carte.setProps({controller: FIGE,
+      initialViewState: {...VUE_PLAT, transitionDuration: 1000,
+                         transitionInterpolator: new deck.FlyToInterpolator()}});
+  }
+}
+// Levée (ou retombée) des alvéoles
+function animerRelief(monter) {
+  if (anim) cancelAnimationFrame(anim);
+  const depart = levee, cible = monter ? 1 : 0, t0 = performance.now();
+  const duree = monter ? DUREE_RELIEF * (1 - depart) : 450 * depart;
+  function pas(t) {
+    const u = duree > 0 ? Math.min(1, (t - t0) / duree) : 1;
+    levee = depart + (cible - depart) * u;
+    carte.setProps({layers: couches()});
+    anim = u < 1 ? requestAnimationFrame(pas) : null;
+  }
+  anim = requestAnimationFrame(pas);
+}
+
+// ── Compteur animé ───────────────────────────────────────────────────────────
+let affiche = ETAPES[0].lignes;
+function animerCompte(cible) {
+  const depart = affiche, t0 = performance.now(), d = 800;
+  function pas(t) {
+    const u = Math.min(1, (t - t0) / d), e = 1 - Math.pow(1 - u, 3);
+    affiche = depart + (cible - depart) * e;
+    $("compte").textContent = fmt(affiche);
+    if (u < 1) requestAnimationFrame(pas);
+  }
+  requestAnimationFrame(pas);
+}
+
+// ── Frise : une case par étape, la hauteur de la barre = les lignes restantes ──
+const cases = $("cases"), total = ETAPES[0].lignes;
+const court = v => v >= 1000 ? Math.round(v / 1000) + " k" : String(v);
+ETAPES.forEach((e, i) => {
+  const b = document.createElement("button");
+  const y = e.lignes / total * 100, y0 = (i ? ETAPES[i - 1].lignes : e.lignes) / total * 100;
+  b.className = "c"; b.dataset.k = i + 1;
+  b.title = `${e.nom} : ${fmt(e.lignes)} lignes`;
+  b.innerHTML = `<span class="h" style="--y:${Math.max(y, y0).toFixed(1)}%"><i class="q" style="height:${y0.toFixed(1)}%"></i>` +
+    `<i class="m" style="height:${y.toFixed(1)}%"></i><span class="x">${court(e.lignes)}</span></span>` +
+    `<span class="l"><b>${i + 1}</b>${e.nom}</span>`;
+  b.onclick = () => { arreter(); aller(i + 1); };
+  cases.appendChild(b);
+});
+const bf = document.createElement("button");
+bf.className = "c fin"; bf.dataset.k = FIN; bf.title = RELIEF.nom;
+bf.innerHTML = `<span class="h">${RELIEF.silhouette.map(s =>
+  `<u style="height:${s[0]}%;background:${s[1]}"></u>`).join("")}</span>` +
+  `<span class="l"><b>▲</b>${RELIEF.nom}</span>`;
+bf.onclick = () => { arreter(); aller(FIN); };
+cases.appendChild(bf);
+
+// Légende des prix et classement des départements
+$("graduations").innerHTML = RELIEF.graduations.map(g =>
+  `<span style="left:${(g[0] * 100).toFixed(1)}%;transform:translateX(${g[0] < .04 ? "0" : g[0] > .96 ? "-100%" : "-50%"})">${g[1]}</span>`).join("");
+const maxDep = RELIEF.classement[0].v;
+$("classement").innerHTML = RELIEF.classement.map(d =>
+  `<div class="dp"><span>${d.nom}</span><span class="j"><i data-l="${(d.v / maxDep * 100).toFixed(1)}" ` +
+  `style="background:${d.c}"></i></span><span class="v">${fmt(Math.round(d.v / 10) * 10)} €</span></div>`).join("") +
+  `<div id="rapport">Le m² vaut <b>${RELIEF.rapport} fois plus</b> à Paris qu'en Seine-et-Marne.</div>`;
+
+function aller(j) {
+  const avant = k;
+  k = Math.max(1, Math.min(NB, j));
+  const relief = k === FIN, e = ETAPES[Math.min(k, ETAPES.length) - 1];
+  document.body.classList.toggle("relief", relief);
+  $("etape").textContent = relief ? "Ce qui reste" :
+    (k === 1 ? "Point de départ" : `Règle ${k - 1} sur ${ETAPES.length - 1}`);
+  $("nom").textContent = relief ? RELIEF.nom : e.nom;
+  $("texte").innerHTML = relief ? RELIEF.texte : e.texte;
+  $("unite").textContent = relief ? "ventes retenues" : "lignes";
+  const delta = k > 1 && !relief ? e.lignes - ETAPES[k - 2].lignes : 0;
+  $("delta").classList.toggle("vide", !delta);
+  if (delta) $("delta").textContent = `− ${fmt(Math.abs(delta))} ligne${Math.abs(delta) > 1 ? "s" : ""} écartée${Math.abs(delta) > 1 ? "s" : ""}`;
+  animerCompte(e.lignes);
+  const r = $("recit");
+  if (avant !== k) { r.classList.remove("change"); void r.offsetWidth; r.classList.add("change"); }
+  cases.querySelectorAll(".c").forEach(b => {
+    b.classList.toggle("on", +b.dataset.k === k);
+    b.classList.toggle("fait", +b.dataset.k < k);
+  });
+  document.querySelectorAll("#classement .j i").forEach(i => {
+    i.style.width = relief ? i.dataset.l + "%" : "0";
+  });
+  ajuster();
+  cleVue = "";
+  if (relief !== (avant === FIN)) { camera(relief); animerRelief(relief); }
+  else carte.setProps({layers: couches()});
+}
+
+function arreter() {
+  if (lecture) { clearInterval(lecture); lecture = null; }
+  $("lecture").classList.remove("joue");
+}
+$("lecture").onclick = () => {
+  if (lecture) { arreter(); return; }
+  if (k >= NB) aller(1);
+  $("lecture").classList.add("joue");
+  lecture = setInterval(() => {
+    if (k >= NB) { arreter(); return; }
+    aller(k + 1);
+    if (k >= NB) arreter();
+  }, 2600);
+};
+// Pas à pas au clavier. window.__pas est aussi appelé par la page (design
+// « Soutenance ») : il renvoie false quand la carte est au bout, et la page
+// passe alors à la scène suivante ou précédente.
+window.__pas = function (sens) {
+  if ((sens > 0 && k >= NB) || (sens < 0 && k <= 1)) return false;
+  arreter(); aller(k + sens); return true;
+};
+document.addEventListener("keydown", e => {
+  if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+  const sens = e.key === "ArrowRight" ? 1 : -1;
+  if (window.__pas(sens)) { e.stopPropagation(); return; }
+  try { if (window.parent.__peScene) window.parent.__peScene(sens); } catch (err) {}
+});
+// Plein écran, fenêtre redimensionnée : on recadre
+let tRedim = null;
+window.addEventListener("resize", () => {
+  clearTimeout(tRedim);
+  tRedim = setTimeout(() => {
+    cadrer(); ajuster(); cleVue = "";
+    etqRep.forEach(o => { o.w = 0; });
+    carte.setProps({views: vues(), initialViewState: k === FIN ? {...VUE_RELIEF} : {...VUE_PLAT}});
+  }, 150);
+});
+aller(1);
+</script>
+</body>
+</html>

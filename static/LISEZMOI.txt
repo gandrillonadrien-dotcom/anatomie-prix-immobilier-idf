@@ -1,0 +1,21 @@
+Fichiers embarqués par l'application, pour qu'elle fonctionne sans Internet :
+
+  deckgl-9.0.38.min.js              deck.gl 9.0.38, licence MIT (vis.gl contributors)
+  departements_idf.geojson          contours simplifiés des 8 départements (IGN Admin
+                                    Express via france-geojson, Licence ouverte Etalab)
+  cours_eau_idf.geojson             Seine, Marne et Yonne découpées sur la région (Natural
+                                    Earth 1:10m, domaine public)
+  carte_recit.html                  app_v3.py, fenêtre 1.1 : l'entonnoir DVF puis le relief
+                                    des prix (modèle de page, rempli par l'application)
+  graphique.html                    app_v3.py : tous les graphiques interactifs (modèle de
+                                    page, rempli par l'application)
+  widget_territoires.html           app_v3.py, fenêtres 1.6 et 2.1 : carte des communes par
+                                    type de territoire et nuage de points
+  communes_idf.geojson              contours simplifiés des communes (IGN Admin Express via
+                                    france-geojson, Licence ouverte Etalab) et des 20
+                                    arrondissements de Paris (Ville de Paris, ODbL, via
+                                    click_that_hood)
+  inter-latin-wght-normal.woff2     police Inter (textes des graphiques et du design « Sombre »),
+                                    licence SIL Open Font 1.1
+  fraunces-latin-600-normal.woff2   police Fraunces (titres du mode présentation, mis de côté),
+                                    licence SIL Open Font 1.1

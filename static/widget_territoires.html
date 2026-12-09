@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Types de territoire</title>
+<style>
+:root { --fond:__FOND__; --texte:__TEXTE__; --texte2:__TEXTE2__; --texte3:__TEXTE3__;
+  --bord:__BORD__; --recit:__RECIT__; --vide:__VIDE__; --trait:__TRAIT__; --eau:__EAU__;
+  --z:__ZOOM__; --titres:__POLICE_TITRE__; }
+* { box-sizing:border-box; }
+html, body { margin:0; height:100%; overflow:hidden; background:var(--fond); color:var(--texte);
+  font-family:__POLICE__, "Segoe UI", system-ui, sans-serif; -webkit-font-smoothing:antialiased; }
+button { font:inherit; color:inherit; background:none; border:0; padding:0; cursor:pointer; }
+#scene { position:absolute; inset:0; display:grid; grid-template-columns:minmax(0, .8fr) minmax(0, 1fr);
+  background:radial-gradient(90% 100% at 26% 48%, __HALO__ 0%, var(--fond) 62%); }
+
+/* ── Carte des communes ── */
+#gauche { position:relative; min-width:0; min-height:0; }
+#carte { position:absolute; inset:14px 6px 30px 14px; width:calc(100% - 20px); height:calc(100% - 44px); }
+#carte .com { stroke:var(--fond); stroke-width:.55; vector-effect:non-scaling-stroke;
+  transition:opacity .35s, fill .5s; }
+#carte .com.v { fill:var(--vide); }
+#carte .dep { fill:none; stroke:var(--trait); stroke-width:1; vector-effect:non-scaling-stroke;
+  pointer-events:none; }
+#carte .eau { fill:none; stroke:var(--eau); stroke-width:1.3; vector-effect:non-scaling-stroke;
+  stroke-linecap:round; stroke-linejoin:round; pointer-events:none; opacity:.8; }
+#carte .sur { fill:none; stroke:var(--texte); stroke-width:1.8; vector-effect:non-scaling-stroke;
+  pointer-events:none; stroke-linejoin:round; }
+#carte .rep { fill:none; stroke:var(--texte); stroke-width:2.2; vector-effect:non-scaling-stroke;
+  pointer-events:none; stroke-linejoin:round; }
+body[data-iso] #carte .com { opacity:.13; }
+body[data-iso="0"] #carte .s0, body[data-iso="1"] #carte .s1, body[data-iso="2"] #carte .s2,
+body[data-iso="3"] #carte .s3, body[data-iso="4"] #carte .s4, body[data-iso="5"] #carte .s5 { opacity:1; }
+#note { position:absolute; left:calc(18px * var(--z)); bottom:calc(8px * var(--z)); zoom:var(--z);
+  font-size:11px; color:var(--texte3); display:flex; align-items:center; gap:7px; }
+#note i { width:10px; height:10px; border-radius:2px; background:var(--vide);
+  border:1px solid color-mix(in srgb, var(--texte3) 35%, transparent); }
+.etq { position:absolute; left:0; top:0; zoom:var(--z); pointer-events:none; white-space:nowrap;
+  display:flex; flex-direction:column; align-items:center; opacity:0; transition:opacity .4s; }
+.etq.vu { opacity:1; }
+.etq.bas { flex-direction:column-reverse; }
+.etq .e { padding:3px 9px 4px; border-radius:11px; font-size:11.5px; font-weight:600;
+  background:color-mix(in srgb, var(--fond) 84%, transparent);
+  border:1px solid color-mix(in srgb, var(--texte3) 35%, transparent); }
+.etq .e span { font-weight:500; color:var(--texte2); margin-left:6px; font-variant-numeric:tabular-nums; }
+.etq .f { width:1px; height:13px; background:color-mix(in srgb, var(--texte) 60%, transparent); }
+
+/* ── Panneau de droite ── */
+#droite { min-width:0; zoom:var(--z); padding:22px 22px 14px 10px; display:flex; flex-direction:column;
+  height:100%; }
+#haut { display:flex; align-items:center; justify-content:space-between; gap:16px; }
+#etape { font-size:11px; font-weight:650; letter-spacing:.16em; text-transform:uppercase;
+  color:var(--recit); display:flex; align-items:center; gap:10px; }
+#etape::before { content:""; width:22px; height:1px; background:var(--recit); opacity:.8; }
+#pas { display:flex; gap:4px; padding:3px; border-radius:17px;
+  border:1px solid color-mix(in srgb, var(--texte3) 32%, transparent); }
+#pas button { height:26px; padding:0 12px; border-radius:13px; font-size:11.5px; color:var(--texte3);
+  transition:background .25s, color .25s; }
+#pas button:hover { color:var(--texte); }
+#pas button.on { background:var(--recit); color:__SUR_RECIT__; font-weight:600; }
+#pas button:focus-visible, .t:focus-visible { outline:2px solid var(--recit); outline-offset:2px; }
+#titre { margin:10px 0 0; min-height:46px; display:flex; align-items:baseline; gap:14px;
+  font-family:var(--titres); font-weight:600; font-size:24px; line-height:1.15; letter-spacing:-.005em; }
+#titre .gros { font-size:46px; line-height:1; letter-spacing:-.02em; font-variant-numeric:lining-nums; }
+#titre .suite { font-family:__POLICE__, "Segoe UI", system-ui, sans-serif; font-weight:400; font-size:14.5px;
+  line-height:1.4; letter-spacing:0; color:var(--texte2); max-width:330px; }
+#phrase { margin:6px 0 0; min-height:40px; font-size:13.5px; line-height:1.5; color:var(--texte2); max-width:640px; }
+#phrase b { color:var(--texte); font-weight:600; }
+/* dans la fenêtre d'estimation : le nuage d'abord, sans l'en-tête des étapes */
+body.cible #haut, body.cible #titre { display:none; }
+body.cible #phrase { margin-top:0; min-height:0; }
+#droite.change #titre, #droite.change #phrase, #droite.change #etape { animation:monte .5s cubic-bezier(.2,.7,.2,1) both; }
+@keyframes monte { from { opacity:0; transform:translateY(7px); } to { opacity:1; transform:none; } }
+
+#boite { position:relative; flex:1; min-height:0; margin-top:6px; }
+#nuage { position:absolute; inset:0; width:100%; height:100%; overflow:visible; }
+#nuage .pt { stroke:var(--fond); stroke-width:1; opacity:.9;
+  transition:transform 1.1s cubic-bezier(.3,.7,.2,1), opacity .3s; }
+#nuage .pt.sur { stroke:var(--texte); stroke-width:1.6; opacity:1; }
+#nuage .pt.rep { stroke:var(--texte); stroke-width:2; opacity:1; }
+body[data-iso] #nuage .pt { opacity:.08; }
+body[data-iso="0"] #nuage .s0, body[data-iso="1"] #nuage .s1, body[data-iso="2"] #nuage .s2,
+body[data-iso="3"] #nuage .s3, body[data-iso="4"] #nuage .s4, body[data-iso="5"] #nuage .s5 { opacity:.95; }
+.axes { transition:opacity .5s; }
+body.e1 #axes2, body:not(.e1) #axes1 { opacity:0; }
+.grille { stroke:color-mix(in srgb, var(--texte3) 15%, transparent); stroke-width:1; }
+.zero { stroke:color-mix(in srgb, var(--texte3) 38%, transparent); stroke-width:1; stroke-dasharray:3 4; }
+.grad { font-size:10.5px; fill:var(--texte3); font-variant-numeric:tabular-nums; }
+.axe-t { font-size:11px; fill:var(--texte2); }
+.axe-t tspan.s { fill:var(--texte3); }
+.nomrep { font-size:11.5px; font-weight:600; fill:var(--texte); paint-order:stroke; stroke:var(--fond);
+  stroke-width:3.5px; stroke-linejoin:round; pointer-events:none; }
+#legende { flex:none; margin-top:6px; display:grid; grid-template-columns:minmax(0, .8fr) minmax(0, 1fr); column-gap:22px;
+  grid-template-rows:repeat(3, auto); grid-auto-flow:column; }
+.t { display:flex; align-items:baseline; gap:8px; height:25px; text-align:left; white-space:nowrap; min-width:0;
+  border-bottom:1px solid color-mix(in srgb, var(--texte3) 14%, transparent); transition:opacity .3s, background .3s; }
+.t:hover { background:color-mix(in srgb, var(--texte3) 8%, transparent); }
+body[data-iso] .t { opacity:.38; }
+body[data-iso="0"] .t[data-k="0"], body[data-iso="1"] .t[data-k="1"], body[data-iso="2"] .t[data-k="2"],
+body[data-iso="3"] .t[data-k="3"], body[data-iso="4"] .t[data-k="4"], body[data-iso="5"] .t[data-k="5"] { opacity:1; }
+.t i { width:11px; height:11px; border-radius:3px; align-self:center; flex:none; }
+.t .n { font-size:12px; font-weight:600; overflow:hidden; text-overflow:ellipsis; }
+.t .d { margin-left:auto; font-size:11px; color:var(--texte2); font-variant-numeric:tabular-nums; }
+.t .d.m { color:var(--texte); font-weight:600; }
+body.e1 .t .d.m, body:not(.e1) .t .d.c { display:none; }
+#pied { margin-top:8px; font-size:11px; color:var(--texte3); min-height:16px; flex:none; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+
+#bulle { position:absolute; left:0; top:0; z-index:9; pointer-events:none; opacity:0; transition:opacity .15s;
+  zoom:var(--z); padding:8px 11px; border-radius:8px; font-size:12px; line-height:1.45; white-space:nowrap;
+  background:color-mix(in srgb, var(--fond) 94%, transparent); border:1px solid var(--bord);
+  box-shadow:0 6px 22px rgba(0,0,0,.28); }
+#bulle b { font-weight:600; font-size:12.5px; }
+#bulle .ty { display:flex; align-items:center; gap:6px; color:var(--texte2); }
+#bulle .ty i { width:8px; height:8px; border-radius:2px; }
+#bulle .ch { color:var(--texte2); font-variant-numeric:tabular-nums; }
+#bulle .ch strong { color:var(--texte); font-weight:600; }
+@media (max-width:1000px) { #legende { column-gap:12px; } .t .n { font-size:11.5px; } #pas button { padding:0 8px; } #titre .suite { font-size:13px; } }
+@media (max-width:600px) {
+  #scene { grid-template-columns:minmax(0, 1fr); grid-template-rows:290px minmax(0, 1fr); }
+  #droite { padding:6px 14px 10px; }
+  #legende { grid-template-columns:minmax(0, 1fr); }
+  #note { display:none; } }
+@media (prefers-reduced-motion:reduce) { * { animation:none !important; transition:none !important; } }
+</style>
+</head>
+<body class="e1">
+<div id="scene">
+  <div id="gauche">
+    <svg id="carte" viewBox="__VIEWBOX__" preserveAspectRatio="xMidYMid meet" role="img"
+         aria-label="Carte des communes d'Île-de-France colorées par type de territoire"></svg>
+    <div id="note"><i></i>communes de moins de __VENTES_MIN__ ventes : non classées</div>
+  </div>
+  <div id="droite">
+    <div id="haut"><div id="etape"></div><div id="pas"></div></div>
+    <h2 id="titre"></h2>
+    <p id="phrase"></p>
+    <div id="boite"><svg id="nuage" role="img" aria-label="Nuage de points des communes, colorées par type de territoire"></svg></div>
+    <div id="legende"></div>
+    <div id="pied"></div>
+  </div>
+  <div id="bulle"></div>
+</div>
+<script>
+const COM = __COMMUNES__;   // [code, nom, chemin SVG, type (−1 = non classée), prix médian, niveau de vie, ventes, cx, cy, axe 1, axe 2]
+const DEPS = __DEPS__;      // chemins des contours de départements
+const EAU = __COURS_EAU__;        // chemins des cours d'eau
+const TYPES = __TYPES__;    // [{nom, n, c, prix}]
+const META = __META__;      // {r2, nb, plan1, plan2, echappe: [codes], cible: code | null, textes}
+const NB = META.textes.length;
+const NS = "http://www.w3.org/2000/svg";
+const $ = id => document.getElementById(id);
+const fmt = v => Math.round(v).toLocaleString("fr-FR").replace(/[  ]/g, " ");
+const el = (nom, attrs, parent) => {
+  const e = document.createElementNS(NS, nom);
+  for (const a in attrs) e.setAttribute(a, attrs[a]);
+  if (parent) parent.appendChild(e);
+  return e;
+};
+const Z = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--z")) || 1;
+let k = META.cible ? 2 : 1;     // 1 = sans les prix, 2 = les prix, 3 = ce qui échappe
+let verrou = null;              // type isolé par un clic
+const parCode = {};
+COM.forEach((c, i) => { parCode[c[0]] = i; });
+
+// ── Carte ────────────────────────────────────────────────────────────────────
+const svg = $("carte");
+const gCom = el("g", {}, svg);
+COM.forEach((c, i) => {
+  const p = el("path", {d: c[2], class: "com " + (c[3] < 0 ? "v" : "s" + c[3]), "data-i": i}, gCom);
+  if (c[3] >= 0) p.setAttribute("fill", TYPES[c[3]].c);
+});
+EAU.forEach(d => el("path", {d, class: "eau"}, svg));
+DEPS.forEach(d => el("path", {d, class: "dep"}, svg));
+const gRep = el("g", {}, svg);
+const survol = el("path", {class: "sur", d: ""}, svg);
+
+// ── Légende : une ligne par type (elle sert aussi à isoler un type) ──────────
+const table = $("legende");
+table.innerHTML = TYPES.map((t, i) =>
+  `<button class="t" data-k="${i}"><i style="background:${t.c}"></i><span class="n">${t.nom}</span>` +
+  `<span class="d c">${t.n} communes</span><span class="d m">${fmt(Math.round(t.prix / 10) * 10)} €/m²</span></button>`).join("");
+
+// ── Nuage de points : une commune = un point. Deux plans pour les mêmes points :
+//    1. le plan des variables du K-means (projection ACP) ; 2. niveau de vie × prix.
+const nuage = $("nuage");
+const classees = COM.map((c, i) => i).filter(i => COM[i][3] >= 0)
+                    .sort((a, b) => (COM[b][6] || 0) - (COM[a][6] || 0));   // les petits points au-dessus
+const etendue = (j, marge) => {
+  const v = classees.map(i => COM[i][j]).filter(x => x !== null);
+  const a = Math.min(...v), b = Math.max(...v);
+  return [a - (b - a) * marge, b + (b - a) * marge];
+};
+const PLANS = [
+  {x: 9, y: 10, dx: etendue(9, 0.05), dy: etendue(10, 0.07)},
+  {x: 5, y: 4, dx: META.plan2.x, dy: META.plan2.y},
+];
+const gAxes1 = el("g", {id: "axes1", class: "axes"}, nuage);
+const gAxes2 = el("g", {id: "axes2", class: "axes"}, nuage);
+const gPts = el("g", {}, nuage);
+const gNoms = el("g", {}, nuage);
+let points = [];   // {i (commune), e (cercle), x, y}
+classees.forEach(i => {
+  const c = COM[i];
+  const e = el("circle", {r: (2.3 + Math.sqrt(c[6] || 20) / 8.5).toFixed(1), fill: TYPES[c[3]].c,
+                          class: "pt s" + c[3], "data-i": i}, gPts);
+  points.push({i, e});
+});
+let MG, LN = 0, HN = 0;
+function echelles(plan) {
+  const P = PLANS[plan];
+  return {
+    x: v => MG.g + (v - P.dx[0]) / (P.dx[1] - P.dx[0]) * (LN - MG.g - MG.d),
+    y: v => HN - MG.b - (v - P.dy[0]) / (P.dy[1] - P.dy[0]) * (HN - MG.h - MG.b),
+  };
+}
+function position(i, plan) {
+  const P = PLANS[plan], e = echelles(plan), c = COM[i];
+  return [e.x(c[P.x]), e.y(c[P.y])];
+}
+function dessinerPrix() {
+  LN = nuage.clientWidth; HN = nuage.clientHeight;
+  if (!LN || !HN) { LN = 0; return; }
+  MG = {g: 44, d: 10, h: 8, b: 40};
+  nuage.setAttribute("viewBox", `0 0 ${LN} ${HN}`);
+  // plan 1 : axes de l'ACP (pas d'unité : deux résumés des huit variables)
+  gAxes1.innerHTML = "";
+  let e = echelles(0);
+  el("line", {x1: MG.g, x2: LN - MG.d, y1: e.y(0), y2: e.y(0), class: "zero"}, gAxes1);
+  el("line", {x1: e.x(0), x2: e.x(0), y1: MG.h, y2: HN - MG.b, class: "zero"}, gAxes1);
+  const titre = (g, x, y, t, tourne) => {
+    const n = el("text", {x, y, class: "axe-t", "text-anchor": "middle"}, g);
+    if (tourne) n.setAttribute("transform", `rotate(-90 ${x} ${y})`);
+    n.innerHTML = t;
+  };
+  titre(gAxes1, (MG.g + LN - MG.d) / 2, HN - 20, META.plan1.x);
+  titre(gAxes1, (MG.g + LN - MG.d) / 2, HN - 5, `<tspan class="s">${META.plan1.xs}</tspan>`);
+  titre(gAxes1, 13, (MG.h + HN - MG.b) / 2, META.plan1.y, true);
+  titre(gAxes1, 28, (MG.h + HN - MG.b) / 2, `<tspan class="s">${META.plan1.ys}</tspan>`, true);
+  // plan 2 : niveau de vie × prix, avec graduations
+  gAxes2.innerHTML = "";
+  e = echelles(1);
+  META.plan2.gx.forEach(v => {
+    el("line", {x1: e.x(v), x2: e.x(v), y1: MG.h, y2: HN - MG.b, class: "grille"}, gAxes2);
+    el("text", {x: e.x(v), y: HN - MG.b + 15, class: "grad", "text-anchor": "middle"}, gAxes2).textContent = fmt(v / 1000);
+  });
+  META.plan2.gy.forEach(v => {
+    el("line", {x1: MG.g, x2: LN - MG.d, y1: e.y(v), y2: e.y(v), class: "grille"}, gAxes2);
+    el("text", {x: MG.g - 8, y: e.y(v) + 3.5, class: "grad", "text-anchor": "end"}, gAxes2).textContent = fmt(v / 1000);
+  });
+  titre(gAxes2, (MG.g + LN - MG.d) / 2, HN - 5, "niveau de vie médian (milliers d'euros par an)");
+  titre(gAxes2, 13, (MG.h + HN - MG.b) / 2, "prix médian (milliers d'euros par m²)", true);
+  placerPoints();
+}
+function placerPoints() {
+  const plan = k === 1 ? 0 : 1;
+  points.forEach(p => {
+    const [x, y] = position(p.i, plan);
+    p.x = x; p.y = y;
+    p.e.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+  });
+  marquer();
+}
+
+// ── Repères : communes mises en avant (étape 3, ou le bien estimé) ────────────
+const etiquettes = {};
+function marquer() {
+  const codes = META.cible ? [META.cible] : META.bien ? [META.bien] : (k === 3 ? META.echappe : []);
+  gRep.innerHTML = ""; gNoms.innerHTML = "";
+  points.forEach(p => p.e.classList.remove("rep"));
+  Object.values(etiquettes).forEach(e => e.classList.remove("vu"));
+  document.body.classList.toggle("cible", !!META.cible);
+  const plusBas = codes.length === 2 && parCode[codes[0]] !== undefined && parCode[codes[1]] !== undefined
+    ? (COM[parCode[codes[0]]][8] > COM[parCode[codes[1]]][8] ? codes[0] : codes[1]) : null;
+  codes.forEach((code, n) => {
+    const i = parCode[code];
+    if (i === undefined) return;
+    const c = COM[i];
+    el("path", {d: c[2], class: "rep"}, gRep);
+    // étiquette sur la carte, au-dessus du centre de la commune
+    let e = etiquettes[code];
+    if (!e) {
+      e = document.createElement("div"); e.className = "etq";
+      $("gauche").appendChild(e); etiquettes[code] = e;
+    }
+    // à l'étape « sans les prix », l'étiquette ne montre pas le prix
+    e.innerHTML = `<span class="e">${c[1]}${k === 1 || !c[4] ? "" : `<span>${fmt(Math.round(c[4] / 100) * 100)} €</span>`}</span><span class="f"></span>`;
+    const pt = svg.createSVGPoint(); pt.x = c[7]; pt.y = c[8];
+    const q = pt.matrixTransform(svg.getScreenCTM());
+    const b = $("gauche").getBoundingClientRect();
+    e.classList.toggle("bas", code === plusBas);
+    e.style.transform = `translate(${(q.x - b.left) / Z}px, ${(q.y - b.top) / Z}px) translate(-50%, ${code === plusBas ? "0" : "-100%"})`;
+    e.classList.add("vu");
+    // et sur le nuage
+    const p = points.find(o => o.i === i);
+    if (p && p.x !== undefined) {
+      p.e.classList.add("rep"); gPts.appendChild(p.e);
+      const t = el("text", {x: p.x + (p.x > LN * 0.75 ? -10 : 10), y: p.y - 8, class: "nomrep",
+                            "text-anchor": p.x > LN * 0.75 ? "end" : "start"}, gNoms);
+      t.textContent = c[1];
+    }
+  });
+}
+
+// ── Survol : commune ↔ point, type ↔ carte ───────────────────────────────────
+const bulle = $("bulle");
+function montrer(i, ev) {
+  const c = COM[i];
+  survol.setAttribute("d", c[2]);
+  points.forEach(p => p.e.classList.toggle("sur", p.i === i));
+  const t = c[3] >= 0 ? TYPES[c[3]] : null;
+  bulle.innerHTML = `<b>${c[1]}</b>` +
+    (t ? `<div class="ty"><i style="background:${t.c}"></i>${t.nom}</div>` : `<div class="ty">non classée (moins de ${META.ventes_min} ventes)</div>`) +
+    (k > 1 && c[4] ? `<div class="ch"><strong>${fmt(Math.round(c[4] / 10) * 10)} €/m²</strong> · prix médian</div>` : "") +
+    (c[5] ? `<div class="ch">niveau de vie ${fmt(Math.round(c[5] / 100) * 100)} €</div>` : "") +
+    (c[6] ? `<div class="ch">${fmt(c[6])} ventes</div>` : "");
+  const W = innerWidth / Z, H = innerHeight / Z;
+  bulle.style.opacity = 1;
+  const bw = bulle.offsetWidth, bh = bulle.offsetHeight;
+  let x = ev.clientX / Z + 14, y = ev.clientY / Z + 14;
+  if (x + bw > W - 6) x = ev.clientX / Z - bw - 14;
+  if (y + bh > H - 6) y = ev.clientY / Z - bh - 14;
+  bulle.style.transform = `translate(${x}px, ${y}px)`;
+  if (verrou === null && t) document.body.dataset.iso = c[3];
+}
+function cacher() {
+  survol.setAttribute("d", ""); bulle.style.opacity = 0;
+  points.forEach(p => p.e.classList.remove("sur"));
+  isoler(verrou);
+}
+function isoler(t) {
+  if (t === null || t === undefined) {
+    if (k === 3 && META.type_echappe !== null) document.body.dataset.iso = META.type_echappe;
+    else delete document.body.dataset.iso;
+  } else document.body.dataset.iso = t;
+}
+gCom.addEventListener("mousemove", e => { const i = e.target.dataset.i; if (i !== undefined) montrer(+i, e); });
+gCom.addEventListener("mouseleave", cacher);
+table.addEventListener("mousemove", e => {
+  survol.setAttribute("d", ""); bulle.style.opacity = 0;
+  const l = e.target.closest(".t");
+  if (l && verrou === null) document.body.dataset.iso = l.dataset.k;
+});
+table.addEventListener("mouseleave", cacher);
+gPts.addEventListener("mousemove", e => { const i = e.target.dataset.i; if (i !== undefined) montrer(+i, e); });
+gPts.addEventListener("mouseleave", cacher);
+table.addEventListener("click", e => {
+  const l = e.target.closest(".t");
+  if (!l) return;
+  verrou = verrou === +l.dataset.k ? null : +l.dataset.k;
+  isoler(verrou);
+});
+
+// ── Étapes ───────────────────────────────────────────────────────────────────
+$("pas").innerHTML = META.textes.map((t, i) => `<button data-k="${i + 1}">${t.bouton}</button>`).join("");
+$("pas").addEventListener("click", e => { const b = e.target.closest("button"); if (b) aller(+b.dataset.k); });
+function aller(j) {
+  const avant = k;
+  k = Math.max(1, Math.min(NB, j));
+  const t = META.textes[k - 1];
+  document.body.classList.remove("e1", "e2", "e3"); document.body.classList.add("e" + k);
+  $("etape").textContent = t.etape;
+  $("titre").innerHTML = t.titre;
+  $("phrase").innerHTML = t.phrase;
+  $("pied").textContent = t.pied;
+  document.querySelectorAll("#pas button").forEach(b => b.classList.toggle("on", +b.dataset.k === k));
+  const d = $("droite");
+  if (avant !== k) { d.classList.remove("change"); void d.offsetWidth; d.classList.add("change"); }
+  verrou = null; isoler(null);
+  if (LN) placerPoints(); else marquer();
+}
+// Pas à pas au clavier : même contrat que la carte du récit (false = au bout,
+// la page passe à la scène suivante ou précédente).
+window.__pas = function (sens) {
+  if (META.cible) return false;
+  if ((sens > 0 && k >= NB) || (sens < 0 && k <= 1)) return false;
+  aller(k + sens); return true;
+};
+document.addEventListener("keydown", e => {
+  if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+  const sens = e.key === "ArrowRight" ? 1 : -1;
+  if (window.__pas(sens)) { e.stopPropagation(); return; }
+  try { if (window.parent.__peScene) window.parent.__peScene(sens); } catch (err) {}
+});
+let tRedim = null;
+window.addEventListener("resize", () => { clearTimeout(tRedim); tRedim = setTimeout(dessinerPrix, 120); });
+aller(k);
+requestAnimationFrame(() => { dessinerPrix(); aller(k); });
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(dessinerPrix);
+</script>
+</body>
+</html>

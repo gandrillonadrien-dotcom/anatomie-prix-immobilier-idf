@@ -1,13 +1,15 @@
-# Données, bases et modèles : volumineux, reproductibles ou non redistribuables
-data/
-
-# Python
-__pycache__/
-*.pyc
+# Secrets et environnements
+.streamlit/secrets.toml
+.env
 .venv/
 venv/
+__pycache__/
+*.pyc
 
-# Secrets et réglages locaux
-.streamlit/secrets.toml
-.claude/
-.env
+# Données non publiées : annonces SeLoger, photos, fichiers bruts
+data/annonces/
+data/brut/
+data/sources/
+annonces/
+_archives/
+*.zip

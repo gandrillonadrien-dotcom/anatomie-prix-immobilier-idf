@@ -19,9 +19,9 @@ Lancement :  streamlit run app_v3.py
 """
 
 import base64
+import os
 import json
 import sqlite3
-import textwrap
 import time
 import urllib.parse
 import urllib.request
@@ -37,7 +37,6 @@ import pydeck as pdk
 import sklearn
 import streamlit as st
 import streamlit.components.v1 as components
-import matplotlib.pyplot as plt
 import matplotlib.colors as mcolors
 
 # Le code de préparation des variables est PARTAGÉ avec l'entraînement :
@@ -48,6 +47,12 @@ from variables import (preparer, shapley_blocs, SOUS_ENSEMBLES,     # noqa: E402
                        TYPES, LIBELLES_BLOCS)
 
 DB_PATH = Path(__file__).parent / "data" / "dvf.db"
+# Version en ligne (Streamlit Community Cloud) : partie DVF seulement. Les annonces
+# SeLoger et Bob restent en local (données non republiables). Le mode s'active tout
+# seul quand la base des annonces est absente, ou avec APP_MODE=dvf.
+EN_LIGNE = (os.environ.get("APP_MODE", "").lower() == "dvf"
+            or not (Path(__file__).parent / "data" / "annonces" / "annonces.db").exists())
+NB_ETAPES = 3 if EN_LIGNE else 4
 MSG_BASE_ABSENTE = ("Base absente ou incomplète — lance :  "
                     "python pipeline/charger_dvf.py  puis  "
                     "python pipeline/enrichir.py")
@@ -92,9 +97,10 @@ STYLES = {
         SURVOL="#f3f5f8", CHAMP="#c9d1da", BLEU="#12355b", BLEU2="#1f4e79",
         SUR_ACCENT="#ffffff", ICONE="#dfe8f2", GRIS="#9aa6b2"),
 }
-STYLE_DEFAUT = "Soutenance"
+STYLE_DEFAUT = "Sombre"
+STYLES_PROPOSES = ["Sombre", "Clair"]      # designs offerts dans l'appli
 NOM_STYLE = st.session_state.get("style") or STYLE_DEFAUT
-if NOM_STYLE not in STYLES:
+if NOM_STYLE not in STYLES_PROPOSES:
     NOM_STYLE = STYLE_DEFAUT
     st.session_state["style"] = STYLE_DEFAUT
 S = STYLES[NOM_STYLE]
@@ -107,7 +113,6 @@ BLEU, BLEU2, GRIS = S["BLEU"], S["BLEU2"], S["GRIS"]
 RAYON, RAYON_PETIT = S["rayon"], max(2, S["rayon"] - 3)
 TRAIT = S["trait"]                       # épaisseur des bordures (px)
 MODE_SCENES = bool(S.get("scenes"))       # design « Soutenance » : une scène à la fois
-ECHELLE = S.get("echelle", 1.0)           # grossissement des graphiques matplotlib
 ECHELLE_WIDGETS = 1.12 if MODE_SCENES else 1.0     # idem pour les visuels HTML
 _STATIC = Path(__file__).resolve().parent / "static"
 
@@ -124,10 +129,9 @@ def _police_embarquee(fichier, famille, graisse):
             f"{base64.b64encode(f.read_bytes()).decode()}) format('woff2'); }}\n")
 
 
-POLICES_EMBARQUEES = ((_police_embarquee("inter-latin-wght-normal.woff2", "Inter", "100 900")
-                       + _police_embarquee("fraunces-latin-600-normal.woff2", "Fraunces", "600"))
-                      if MODE_SCENES else "")
-POLICE_WIDGETS = '"Inter"' if MODE_SCENES else '"Source Sans 3"'
+POLICES_EMBARQUEES = (_police_embarquee("inter-latin-wght-normal.woff2", "Inter", "100 900")
+                      + _police_embarquee("fraunces-latin-600-normal.woff2", "Fraunces", "600"))
+POLICE_WIDGETS = '"Inter"'
 # dégradé multicolore utilisé par les graphiques à une seule série
 DEGRADE = mcolors.LinearSegmentedColormap.from_list("degrade", list(S["degrade"]))
 
@@ -166,27 +170,11 @@ def rgba(couleur, alpha):
 
 DOSSIER_MODELES = Path(__file__).parent / "data" / "modeles"
 MSG_MODELES_ABSENTS = ("Modèles absents — lance :  python pipeline/entrainer.py")
-COULEURS_SEGMENTS = ["#e05a5a", "#2a78d6", "#d99a2b", "#8a6fd1", "#1baf7a",
-                     "#6f8f99"]
 MSG_SEGMENTS_ABSENTS = "Segmentation absente — lance :  python pipeline/segmenter.py"
 COULEURS_BLOCS = {"A": "#2a78d6", "B": "#eb6834", "C": "#1baf7a",
                   "N": "#5f5e5a"}
 
 RAYON_POI = 1600            # rayon de recherche des points d'intérêt (m)
-
-plt.rcParams.update({
-    "figure.facecolor": CARTE, "axes.facecolor": CARTE,
-    "savefig.facecolor": CARTE, "axes.edgecolor": NEUTRE,
-    "axes.labelcolor": TEXTE2, "xtick.color": AXE,
-    "ytick.color": AXE, "text.color": TEXTE,
-    "grid.color": GRILLE, "axes.grid": True, "grid.linewidth": 0.6,
-    "font.size": 8.5, "axes.titlesize": 9, "axes.labelsize": 8,
-    "xtick.labelsize": 8, "ytick.labelsize": 8,
-    "axes.spines.top": False, "axes.spines.right": False,
-    # la grille passait PAR-DESSUS les barres (traits sur chaque barre)
-    "axes.axisbelow": True, "axes.spines.left": False,
-    "xtick.major.size": 0, "ytick.major.size": 0,
-    "legend.frameon": False})
 
 
 # ---------------------------------------------------------------------------
@@ -388,7 +376,9 @@ def estimer(type_bien, surface, pieces, nb_dep, terrain, emplacement,
 # Polices : Google Fonts pour « Sombre » et « Clair » (repli sur la police du système
 # sans Internet) ; embarquées pour « Soutenance ».
 IMPORT_POLICE = (f"@import url('https://fonts.googleapis.com/css2?family={S['google']}"
-                 f"&display=swap');" if S.get("google") else "")
+                 f"&display=swap');" if S.get("google") and S["police"] != "Inter" else "")
+if S["police"] == "Inter" and not MODE_SCENES:
+    IMPORT_POLICE += POLICES_EMBARQUEES
 CSS = f"""
 <style>
 {IMPORT_POLICE}
@@ -607,30 +597,81 @@ def cadre(nom=None):
         return carte(nom)
 
 
-def iframe_html(page, height):
+HAUTEURS_MOBILE = []      # (clé du conteneur, hauteur sur téléphone), CSS en fin de page
+
+
+def iframe_html(page, height, mobile=None):
     """HTML avec script dans un iframe : st.iframe (Streamlit récent), sinon
-    components.html (déprécié, retiré des versions futures)."""
-    if hasattr(st, "iframe"):
-        st.iframe(page, height=height)
+    components.html (déprécié, retiré des versions futures). `mobile` : hauteur
+    sur téléphone, quand le contenu s'empile au lieu de se mettre côte à côte."""
+    def afficher():
+        if hasattr(st, "iframe"):
+            st.iframe(page, height=height)
+        else:
+            components.html(page, height=height)
+    if mobile and mobile != height:
+        cle = f"ifr_{len(HAUTEURS_MOBILE)}"
+        HAUTEURS_MOBILE.append((cle, mobile))
+        with st.container(key=cle):
+            afficher()
     else:
-        components.html(page, height=height)
+        afficher()
 
 
-def fig_to_st(fig, largeur="stretch"):
-    if ECHELLE != 1:
-        # même largeur à l'écran pour une figure plus petite : textes et traits
-        # paraissent plus gros (design « Soutenance », lisible de loin)
-        w, h = fig.get_size_inches()
-        fig.set_size_inches(w / ECHELLE, h / ECHELLE)
-        try:
-            fig.tight_layout()
-        except Exception:
-            pass
-    try:
-        st.pyplot(fig, width=largeur)            # Streamlit récent
-    except TypeError:
-        st.pyplot(fig, use_container_width=True)  # versions antérieures
-    plt.close(fig)
+def css_hauteurs_mobile():
+    if HAUTEURS_MOBILE:
+        st.markdown("<style>@media (max-width: 700px) {" + "".join(
+            f".st-key-{c} iframe, .st-key-{c} [data-testid='stElementContainer'] "
+            f"{{ height:{h}px !important; }}" for c, h in HAUTEURS_MOBILE)
+            + "}</style>", unsafe_allow_html=True)
+
+
+# Fond réel des fenêtres : en design sombre à onglets, elles sont transparentes
+FOND_FENETRE = CARTE if (MODE_SCENES or not S["sombre"]) else FOND
+
+
+# ── Graphiques interactifs ───────────────────────────────────────────────────
+# Tous les graphiques de l'appli passent par static/graphique.html : une page
+# autonome (SVG et canvas, aucun appel réseau) qui dessine une description `spec`
+# aux couleurs et aux polices du design choisi. Types : courbes, nuage, barres,
+# histo, colonnes, parts.
+@st.cache_data(show_spinner=False, max_entries=200)
+def _page_graphique(nom_style, mode_scenes, fond, spec_json):
+    modele = DOSSIER_STATIC / "graphique.html"
+    if not modele.exists():
+        return None
+    remplir = {
+        "__FOND__": fond, "__TEXTE__": TEXTE, "__TEXTE2__": TEXTE2, "__TEXTE3__": TEXTE3,
+        "__BORD__": BORDURE, "__ACCENT__": BLEU, "__RECIT__": RECIT_ACCENT,
+        "__SUR_RECIT__": SUR_ACCENT, "__SUR_ACCENT__": SUR_ACCENT,
+        "__SORT__": "#ff7046" if S["sombre"] else "#d64034",
+        "__ZOOM__": ECHELLE_WIDGETS, "__POLICE__": POLICE_WIDGETS,
+        "__POLICE_TITRE__": ('"Fraunces", Georgia, serif' if mode_scenes
+                             else f'{POLICE_WIDGETS}, "Segoe UI", system-ui, sans-serif'),
+    }
+    page = modele.read_text(encoding="utf-8").replace("<style>", "<style>\n" + POLICES_EMBARQUEES, 1)
+    for k_, v_ in remplir.items():
+        page = page.replace(k_, str(v_))
+    return page.replace("__SPEC__", spec_json.replace("</", "<\\/"))
+
+
+def graphique(spec, hauteur, fond=None):
+    """Affiche un graphique interactif décrit par `spec` (voir static/graphique.html).
+    `hauteur` en pixels au zoom 1 ; elle suit l'échelle du design. `fond` : couleur
+    de fond, par défaut celle des fenêtres (à préciser hors d'une fenêtre)."""
+    page = _page_graphique(NOM_STYLE, bool(MODE_SCENES), fond or FOND_FENETRE,
+                           json.dumps(spec, ensure_ascii=False, separators=(",", ":")))
+    if page is None:
+        st.info("Graphique indisponible : il manque static/graphique.html.")
+        return
+    # sur téléphone, les graphiques à deux colonnes s'empilent : plus de hauteur
+    empile = spec.get("type") in ("shapley", "compose")
+    iframe_html(page, round(hauteur * ECHELLE_WIDGETS),
+                mobile=round(hauteur * 1.9) if empile else None)
+
+
+def _hex(c):
+    return mcolors.to_hex(c)
 
 
 # ---------------------------------------------------------------------------
@@ -640,13 +681,13 @@ def selecteur_style():
     """Boutons pour changer de design ; la valeur est relue au rechargement."""
     if hasattr(st, "segmented_control"):
         try:
-            st.segmented_control("Design", list(STYLES), key="style", default=STYLE_DEFAUT,
+            st.segmented_control("Design", STYLES_PROPOSES, key="style", default=STYLE_DEFAUT,
                                  required=True, label_visibility="collapsed")
         except TypeError:                       # Streamlit sans « required »
-            st.segmented_control("Design", list(STYLES), key="style", default=STYLE_DEFAUT,
+            st.segmented_control("Design", STYLES_PROPOSES, key="style", default=STYLE_DEFAUT,
                                  label_visibility="collapsed")
     else:
-        st.radio("Design", list(STYLES), key="style", horizontal=True,
+        st.radio("Design", STYLES_PROPOSES, key="style", horizontal=True,
                  label_visibility="collapsed")
 
 
@@ -723,28 +764,89 @@ def departements_idf():
     return g
 
 
-# Repères écrits au-dessus du relief (nom et prix médian), avec leur côté d'ancrage
-REPERES_RELIEF = {"Paris 7e Arrondissement": "end", "Vincennes": "start", "Versailles": "end",
-                  "Créteil": "start", "Massy": "middle", "Cergy": "middle",
-                  "Évry-Courcouronnes": "middle", "Melun": "middle", "Meaux": "middle",
-                  "Serris": "middle", "Mantes-la-Jolie": "middle", "Fontainebleau": "middle"}
+# ── Carte du récit (1.1) : l'entonnoir, puis le relief des prix ─────────────
+RAYON_ALVEOLE_M = 450      # rayon des alvéoles hexagonales du relief (m)
+MIN_VENTES_ALVEOLE = 8     # une alvéole avec moins de ventes n'est pas dessinée
+_KX, _KY = 111_320 * np.cos(np.radians(48.8)), 110_540   # mètres par degré en Île-de-France
+# Rampes de prix à luminosité monotone : le prix élevé est clair sur fond sombre,
+# foncé sur fond clair, pour ressortir du fond dans les deux cas.
+RAMPE_PRIX = {True: ["#34409f", "#6a43b8", "#b9409a", "#ef6a63", "#ffae4f", "#ffe6a0"],
+              False: ["#f3dc94", "#f2a550", "#e2625c", "#aa388d", "#5e3299", "#271d63"]}
+# Repères écrits au sommet du relief (nom et prix médian de la commune), par ordre
+# de priorité : quand deux étiquettes se chevauchent, la première l'emporte.
+REPERES_RELIEF = ["Paris 7e Arrondissement", "Versailles", "Vincennes", "Saint-Denis",
+                  "Neuilly-sur-Seine", "Créteil", "Massy", "Cergy", "Meaux", "Melun",
+                  "Évry-Courcouronnes", "Saint-Germain-en-Laye", "Serris", "Paris 19e Arrondissement",
+                  "Boulogne-Billancourt", "Montreuil", "Mantes-la-Jolie", "Fontainebleau",
+                  "Argenteuil", "Nanterre"]
+# Position des noms des cours d'eau (Natural Earth 1:10m, domaine public)
+NOMS_COURS_EAU = [{"nom": "Seine", "pos": [1.80, 48.945]}, {"nom": "Marne", "pos": [3.12, 48.995]},
+                  {"nom": "Seine", "pos": [3.33, 48.415]}]
+
+
+def _alveole(lon, lat):
+    """Coordonnées (q, r) de l'alvéole hexagonale « pointe en haut » contenant le point."""
+    x, y = np.asarray(lon, float) * _KX, np.asarray(lat, float) * _KY
+    q = (np.sqrt(3) / 3 * x - y / 3) / RAYON_ALVEOLE_M
+    r = (2 / 3 * y) / RAYON_ALVEOLE_M
+    s = -q - r
+    rq, rr, rs = np.round(q), np.round(r), np.round(s)
+    dq, dr, ds = np.abs(rq - q), np.abs(rr - r), np.abs(rs - s)
+    m1 = (dq > dr) & (dq > ds)
+    m2 = ~m1 & (dr > ds)
+    rq = np.where(m1, -rr - rs, rq)
+    rr = np.where(m2, -rq - rs, rr)
+    return rq.astype(int), rr.astype(int)
+
+
+@st.cache_data(show_spinner=False)
+def donnees_relief():
+    """Ventes regroupées par alvéoles hexagonales : prix médian au m², nombre de
+    ventes et commune la plus représentée ; et le prix médian par département."""
+    t = lire_sql("SELECT latitude, longitude, prix_m2, code_departement, code_commune "
+                 "FROM transactions")
+    if t.empty:
+        return None, None
+    t["q"], t["r"] = _alveole(t.longitude, t.latitude)
+    g = (t.groupby(["q", "r"])
+          .agg(prix=("prix_m2", "median"), n=("prix_m2", "size"),
+               commune=("code_commune", lambda s: s.mode().iat[0])).reset_index())
+    g = g[g.n >= MIN_VENTES_ALVEOLE].copy()
+    g["longitude"] = RAYON_ALVEOLE_M * np.sqrt(3) * (g.q + g.r / 2) / _KX
+    g["latitude"] = RAYON_ALVEOLE_M * 1.5 * g.r / _KY
+    g["commune"] = g.commune.astype(str)
+    dep = (t.assign(d=t.code_departement.astype(str).str.zfill(2))
+            .groupby("d").prix_m2.median().to_dict())
+    return g, dep
+
+
+def _melange(c1, c2, part):
+    """Couleur intermédiaire entre c1 et c2 (part de c2)."""
+    a, b = np.array(mcolors.to_rgb(c1)), np.array(mcolors.to_rgb(c2))
+    return mcolors.to_hex(a + (b - a) * part)
+
+
+def _rvb(c, alpha=None):
+    v = [int(round(x * 255)) for x in mcolors.to_rgb(c)]
+    return v if alpha is None else v + [alpha]
 
 
 @st.cache_data(show_spinner="Préparation de la carte…")
 def page_carte_recit(nom_style):
-    """Page HTML autonome de la carte du récit (deck.gl embarqué) : l'entonnoir
-    DVF étape par étape, puis les ventes retenues en relief des prix.
+    """Page HTML autonome de la carte du récit (deck.gl embarqué, aucun appel
+    réseau) : l'entonnoir DVF étape par étape, puis les ventes retenues en relief.
 
-    Une seule carte au lieu de deux : la carte 3D des prix (pydeck, fond de carte
-    en ligne) est devenue la dernière étape de l'entonnoir.
+    Renvoie (page, points affichés, points au total, rapport Paris / Seine-et-Marne,
+    nombre d'alvéoles), ou None s'il manque un fichier ou une table.
     """
     pts = lire_sql("SELECT longitude, latitude, etape_sortie FROM entonnoir_points")
     et = lire_table("entonnoir")
     modele = DOSSIER_STATIC / "carte_recit.html"
     lib = DOSSIER_STATIC / "deckgl-9.0.38.min.js"
-    g, dep = donnees_carte_3d()
+    g, dep = donnees_relief()
     if pts.empty or et.empty or g is None or not modele.exists() or not lib.exists():
         return None
+    sombre = bool(S["sombre"])
     et = et.sort_values("ordre")
     frac = min(1.0, POINTS_ENTONNOIR_MAX / len(pts))
     e = pts.sample(frac=frac, random_state=0) if frac < 1 else pts
@@ -754,72 +856,114 @@ def page_carte_recit(nom_style):
     etapes = [{"nom": r.etape, "lignes": int(r.lignes),
                "texte": TEXTES_ENTONNOIR.get(int(r.ordre), "")} for r in et.itertuples()]
 
-    # relief : un carré de 2 km = une colonne, hauteur et couleur = prix médian au m²
-    bas, haut = np.quantile(g.prix, [0.02, 0.98])
-    tt = ((g.prix.clip(bas, haut) - bas) / (haut - bas)).values
-    rvb = (np.array([PALETTE_CARTE(float(x))[:3] for x in tt]) * 255).astype(int)
-    hauteur = g.prix.clip(bas, haut) - 0.85 * bas
-    colonnes = [[round(float(lo), 4), round(float(la), 4), int(round(p)), int(round(h)),
-                 int(c[0]), int(c[1]), int(c[2]), int(n)]
-                for lo, la, p, h, c, n in zip(g.longitude, g.latitude, g.prix, hauteur,
-                                              rvb, g.n)]
-    com = lire_sql("SELECT nom_commune, lat, lon, prix_median_m2 FROM communes")
-    com = com[com.nom_commune.isin(REPERES_RELIEF)].dropna()
-    # p : [lon, lat, hauteur de la colonne en m] ; a : côté d'ancrage du texte, pour
-    # que deux repères voisins ne se recouvrent pas
-    reperes = [{"t": f"{r.nom_commune.replace(' Arrondissement', '')} · "
-                     f"{milliers(round(r.prix_median_m2, -2))} €",
-                "p": [float(r.lon), float(r.lat),
-                      float(min(max(r.prix_median_m2, bas), haut) - 0.85 * bas)],
-                "a": REPERES_RELIEF[r.nom_commune]} for r in com.itertuples()]
-    paris, s77 = dep.get("75", np.nan), dep.get("77", np.nan)
-    rapport = float(paris / s77)
-    relief = {"nom": "Le relief des prix",
-              "texte": f"Les <b>{milliers(int(et.lignes.iloc[-1]))} ventes</b> retenues, "
-                       f"regroupées par carrés de 2 km : la hauteur et la couleur de chaque "
-                       f"colonne donnent le prix médian au m². Paris se dresse au centre, la "
-                       f"grande couronne reste à plat.",
-              "rapport": virgule(rapport, 1),
-              "pmin": f"{milliers(round(bas, -2))} €", "pmax": f"{milliers(round(haut, -2))} €"}
-    sombre = bool(S["sombre"])
-    garde = [79, 179, 217, 150] if sombre else [43, 95, 150, 135]
-    sort = [255, 90, 79, 235] if sombre else [214, 64, 52, 230]
+    # Relief : une alvéole = une colonne. Hauteur proportionnelle au prix médian
+    # (depuis zéro, plafonnée au centile 99,5) ; couleur sur une échelle logarithmique,
+    # pour distinguer aussi les prix de la grande couronne.
+    bas, haut = (float(v) for v in np.quantile(g.prix, [0.01, 0.995]))
+    rampe = mcolors.LinearSegmentedColormap.from_list("prix", RAMPE_PRIX[sombre])
+    part = lambda p: np.log(np.clip(p, bas, haut) / bas) / np.log(haut / bas)
+    rvb = (rampe(part(g.prix.values))[:, :3] * 255).round().astype(int)
+    # éloignement de Notre-Dame, de 0 à 1 : ordre de levée des alvéoles
+    loin = np.hypot((g.longitude - 2.3499) * _KX, (g.latitude - 48.8530) * _KY)
+    loin = (loin / loin.max()).round(3)
+    com = lire_sql("SELECT code_commune, nom_commune, lat, lon, prix_median_m2 FROM communes")
+    com["code_commune"] = com.code_commune.astype(str)
+    court = lambda nom: str(nom).replace(" Arrondissement", "")
+    noms = sorted(set(g.commune))
+    rang = {c: i for i, c in enumerate(noms)}
+    nom_de = dict(zip(com.code_commune, com.nom_commune))
+    alveoles = [[round(float(lo), 4), round(float(la), 4), int(round(p)), int(n_),
+                 int(c[0]), int(c[1]), int(c[2]), float(d), rang[k_]]
+                for lo, la, p, n_, c, d, k_ in zip(g.longitude, g.latitude, g.prix, g.n, rvb,
+                                                   loin, g.commune)]
+    # Repères : au sommet de l'alvéole qui contient le centre de la commune
+    prix_alv = {(int(a), int(b)): (float(lo), float(la), float(p))
+                for a, b, lo, la, p in zip(g.q, g.r, g.longitude, g.latitude, g.prix)}
+    reperes = []
+    for nom in REPERES_RELIEF:
+        c = com[com.nom_commune == nom].dropna(subset=["lat", "lon", "prix_median_m2"])
+        if c.empty:
+            continue
+        c = c.iloc[0]
+        q_, r_ = _alveole([c.lon], [c.lat])
+        a = prix_alv.get((int(q_[0]), int(r_[0])))
+        if a is None:
+            continue
+        reperes.append({"n": court(nom), "p": f"{milliers(round(c.prix_median_m2, -2))} €",
+                        "pos": [round(a[0], 4), round(a[1], 4)], "prix": round(a[2])})
+    noms_deps = {x["properties"]["code"]: x["properties"]["nom"]
+                 for x in departements_idf()["features"]}
+    classement = [{"nom": noms_deps.get(d, d), "v": float(v),
+                   "c": mcolors.to_hex(rampe(float(part(v))))}
+                  for d, v in sorted(dep.items(), key=lambda x: -x[1])]
+    rapport = float(dep.get("75", np.nan) / dep.get("77", np.nan))
+    graduations = [[round(float(part(v)), 4), f"{milliers(v)} €"]
+                   for v in (3000, 6000) if bas * 1.4 < v < haut * 0.7]
+    graduations = ([[0, f"{milliers(round(bas, -2))} €"]] + graduations
+                   + [[1, f"{milliers(round(haut, -2))} €"]])
+    relief = {
+        "nom": "Le relief des prix",
+        "texte": f"Les ventes retenues, regroupées par <b>alvéoles de "
+                 f"{round(RAYON_ALVEOLE_M * np.sqrt(3), -2):.0f} m</b> : la hauteur et la "
+                 f"couleur donnent le prix médian au m².",
+        "rapport": virgule(rapport, 1), "plafond": round(haut),
+        "graduations": graduations, "classement": classement,
+        "silhouette": [[h, mcolors.to_hex(rampe(x))] for h, x in
+                       zip((24, 38, 56, 100, 70, 44, 30), (0.1, 0.3, 0.55, 1.0, 0.72, 0.4, 0.2))],
+    }
+    eau = DOSSIER_STATIC / "cours_eau_idf.geojson"
+    cours = (json.loads(eau.read_text(encoding="utf-8")) if eau.exists()
+             else {"type": "FeatureCollection", "features": []})
+    cours["noms"] = NOMS_COURS_EAU if cours["features"] else []
+    garde = [52, 98, 255, 36] if sombre else [38, 92, 150, 110]
+    sort = [255, 80, 34, 74] if sombre else [214, 64, 52, 200]
+    bord_scene = _melange(FOND, "#000000", 0.35) if sombre else FOND
+    couleurs = {
+        "garde": garde, "sort": sort, "voile": ",".join(str(v) for v in _rvb(bord_scene)),
+        "plaque": _rvb(BLEU2, 13) if sombre else _rvb(CARTE, 235),
+        "trait": _rvb(TEXTE3, 95) if sombre else _rvb(TEXTE3, 120),
+        "paris": _rvb(RECIT_ACCENT, 230),
+        "eau": [84, 142, 222, 165] if sombre else [108, 160, 215, 235],
+        "survol": [255, 255, 255, 90] if sombre else [16, 26, 43, 70],
+        "sol": 26 if sombre else 60, "rayon": 1.0 if sombre else 0.85,
+        "rayonSort": 1.25 if sombre else 1.45,
+    }
     remplir = {
-        "__FOND__": FOND, "__CARTE__": CARTE, "__CARTE2__": CARTE2, "__TEXTE__": TEXTE,
-        "__TEXTE2__": TEXTE2, "__TEXTE3__": TEXTE3, "__BORD__": BORDURE,
-        "__GARDE__": "rgb({},{},{})".format(*garde[:3]),
-        "__SORT__": "rgb({},{},{})".format(*sort[:3]),
-        "__ACCENT__": BLEU, "__RECIT__": RECIT_ACCENT, "__SUR_ACCENT__": SUR_ACCENT,
+        "__FOND__": FOND, "__TEXTE__": TEXTE, "__TEXTE2__": TEXTE2, "__TEXTE3__": TEXTE3,
+        "__BORD__": BORDURE, "__RECIT__": RECIT_ACCENT, "__SUR_RECIT__": SUR_ACCENT,
+        "__GARDE__": "#6f9dff" if sombre else "rgb({},{},{})".format(*garde[:3]),
+        "__SORT__": "#ff7046" if sombre else "rgb({},{},{})".format(*sort[:3]),
+        "__VOILE__": couleurs["voile"],
+        "__HALO__": CARTE2 if sombre else CARTE, "__BORD_SCENE__": bord_scene,
+        "__EAU_TEXTE__": "#6f9fdc" if sombre else "#4f86c6",
+        "__ZOOM__": ECHELLE_WIDGETS,
+        "__POLICE__": POLICE_WIDGETS,
+        "__POLICE_TITRE__": ('"Fraunces", Georgia, serif' if MODE_SCENES
+                             else f'{POLICE_WIDGETS}, "Segoe UI", system-ui, sans-serif'),
+        "__DEGRADE_CSS__": "linear-gradient(90deg, " + ", ".join(
+            mcolors.to_hex(rampe(float(x))) for x in np.linspace(0, 1, 9)) + ")",
+        "__RAYON__": RAYON_ALVEOLE_M,
         "__ETAPES__": json.dumps(etapes, ensure_ascii=False),
         "__POINTS__": points,
-        "__COLONNES__": json.dumps(colonnes, separators=(",", ":")),
+        "__ALVEOLES__": json.dumps(alveoles, separators=(",", ":")),
+        "__COMMUNES__": json.dumps([court(nom_de.get(c, "")) for c in noms], ensure_ascii=False,
+                                   separators=(",", ":")),
         "__REPERES__": json.dumps(reperes, ensure_ascii=False),
         "__RELIEF__": json.dumps(relief, ensure_ascii=False),
+        "__COULEURS__": json.dumps(couleurs),
         "__SOMBRE__": "true" if sombre else "false",
-        "__DEGRADE_CSS__": "linear-gradient(90deg, " + ", ".join(
-            mcolors.to_hex(PALETTE_CARTE(float(x))) for x in np.linspace(0, 1, 6)) + ")",
-        "__C_GARDE__": json.dumps(garde), "__C_SORT__": json.dumps(sort),
         "__DEPARTEMENTS__": json.dumps(departements_idf(), ensure_ascii=False,
                                        separators=(",", ":")),
-        "__C_TRAIT__": json.dumps([150, 150, 160, 200] if sombre else [120, 128, 140, 210]),
-        "__C_PARIS__": json.dumps([240, 180, 76] if sombre else [138, 90, 16]),
-        "__C_ETIQ__": json.dumps([235, 235, 232, 255] if sombre else [30, 38, 50, 255]),
-        "__C_FOND_ETIQ__": json.dumps([12, 12, 16, 190] if sombre else [255, 255, 255, 210]),
+        "__EAU__": json.dumps(cours, ensure_ascii=False, separators=(",", ":")),
     }
     page = modele.read_text(encoding="utf-8")
-    # panneau de droite agrandi dans le design « Soutenance »
-    page = page.replace("grid-template-columns:1fr 340px",
-                        f"grid-template-columns:1fr {round(340 * ECHELLE_WIDGETS)}px")
-    page = page.replace("#panneau { display:flex;",
-                        f"#panneau {{ zoom:{ECHELLE_WIDGETS}; display:flex;")
     page = page.replace("<style>", "<style>\n" + POLICES_EMBARQUEES, 1)
-    page = page.replace('font-family:"Source Sans 3"', f'font-family:{POLICE_WIDGETS},"Source Sans 3"')
     for k_, v_ in remplir.items():
         page = page.replace(k_, str(v_))
     # bibliothèque en dernier (elle ne doit pas être touchée par les remplacements)
     page = page.replace("/*__DECK_JS__*/",
                         lib.read_text(encoding="utf-8").replace("</script", "<\\/script"))
-    return page, len(e), len(pts), rapport
+    return page, len(e), len(pts), rapport, len(g)
 
 
 def section_carte_recit():
@@ -842,20 +986,22 @@ def section_carte_recit():
             f"des lignes gardées, soit {milliers(garde)} ventes."
             + (f" À l'arrivée, le m² vaut {virgule(res[3], 1)} fois plus cher à Paris "
                f"qu'en Seine-et-Marne." if res else ""),
-            "chaque point est une ligne brute DVF · « Lecture », ou clic sur une étape · "
+            "chaque point est une ligne brute DVF · → pour avancer, ou clic sur la frise · "
             "au relief, glisser pour tourner")
         if res is None:
             st.info("Carte animée indisponible : il faut  static/carte_recit.html, "
                     "static/deckgl-9.0.38.min.js  et la table des points — appli fermée, "
                     "lance  python pipeline/charger_dvf.py --points-seuls  (1 min).")
             return
-        page, n_aff, n_tot, _ = res
-        iframe_html(page, round(600 * (1.06 if MODE_SCENES else 1)))
+        page, n_aff, n_tot, _, n_alv = res
+        iframe_html(page, round(600 * (1.06 if MODE_SCENES else 1)), mobile=760)
         annexe_regles()
         st.caption(f"{milliers(n_aff)} points tirés au hasard parmi les "
                    f"{milliers(n_tot)} lignes géolocalisées ; les compteurs portent "
-                   f"sur toutes les lignes. Relief : carrés d'au moins "
-                   f"{MIN_VENTES_CARTE} ventes.")
+                   f"sur toutes les lignes. Relief : {milliers(n_alv)} alvéoles d'au moins "
+                   f"{MIN_VENTES_ALVEOLE} ventes, hauteur proportionnelle au prix médian "
+                   f"(plafonnée au centile 99,5), couleur en échelle logarithmique. "
+                   f"Contours IGN, cours d'eau Natural Earth.")
 
 
 def milliers(x):
@@ -947,41 +1093,26 @@ def section_moteur_gb():
             st.markdown(f'<div class="gb-liste">{html_etapes}</div>',
                         unsafe_allow_html=True)
         with d:
-            c_tr, c_va = DEGRADE(0.0), DEGRADE(1.0)
-            if FOND_SOMBRE:            # teintes foncées éclaircies sur fond noir
-                c_tr = melange(S["degrade"][0], "#ffffff", 0.35)
-                c_va = DEGRADE_POINTS(1.0)
-            x = np.arange(len(c["r2_val"]))
-            fig, ax = plt.subplots(figsize=(7.2, 4.0))
-            ax.fill_between(x, c["r2_val"], c["r2_train"], color=TEXTE2,
-                            alpha=0.10, lw=0)
-            ax.plot(x, c["r2_train"], color=c_tr, lw=2.2,
-                    label="ventes apprises (entraînement)")
-            ax.plot(x, c["r2_val"], color=c_va, lw=2.2,
-                    label=f"ventes de contrôle ({c['part_val']:.0%})"
-                    .replace("%", " %"))
-            ax.axvline(x[-1], color=TEXTE2, ls="--", lw=1)
-            ax.annotate(f"arrêt : {c['n_arbres']} arbres",
-                        (x[-1], 0.08), xytext=(-8, 0), textcoords="offset points",
-                        ha="right", fontsize=8.5, color=TEXTE)
-            xs = x[-1] * 0.75
-            ax.annotate(f"écart = surapprentissage\n{virgule(r2t - r2v)} pt de R²",
-                        (xs, (c["r2_train"][int(xs)] + c["r2_val"][int(xs)]) / 2),
-                        xytext=(xs, 0.66), ha="center", va="top", fontsize=8.5,
-                        color=TEXTE, arrowprops=dict(arrowstyle="-", color=TEXTE2,
-                                                     lw=0.8))
-            # où le modèle atteint 95 % de son R² final
             i95 = int(np.argmax(c["r2_val"] >= 0.95 * r2v))
-            ax.plot([i95], [c["r2_val"][i95]], "o", color=c_va, ms=6)
-            ax.annotate(f"95 % du R² final\ndès {i95} arbres", (i95, c["r2_val"][i95]),
-                        xytext=(12, -26), textcoords="offset points", fontsize=8,
-                        color=TEXTE)
-            ax.set_ylim(0, 1); ax.set_xlim(0, x[-1] * 1.02)
-            ax.set_xlabel("nombre d'arbres")
-            ax.set_ylabel("R² (log du prix au m²)")
-            ax.legend(loc="center right", bbox_to_anchor=(0.97, 0.32),
-                      frameon=False, fontsize=8.5)
-            fig.tight_layout(); fig_to_st(fig)
+            n_a = len(c["r2_val"])
+            pas_x = next((p for p in (50, 100, 200, 250, 500, 1000, 2000) if n_a / p <= 7), 5000)
+            graphique({
+                "type": "courbes",
+                "series": [{"nom": "ventes apprises (entraînement)", "court": "apprises",
+                            "c": _melange(TEXTE3, TEXTE, 0.3) if S["sombre"]
+                                 else _melange(TEXTE3, FOND, 0.35),
+                            "y": [round(float(v), 4) for v in c["r2_train"]]},
+                           {"nom": f"ventes de contrôle ({pct(c['part_val'])})",
+                            "court": "contrôle", "c": BLEU if S["sombre"] else "#2a78d6",
+                            "y": [round(float(v), 4) for v in c["r2_val"]]}],
+                "ymin": 0, "ymax": 1, "ty": [0, 0.2, 0.4, 0.6, 0.8, 1],
+                "tx": list(range(0, n_a, pas_x)),
+                "xlabel": "nombre d'arbres", "ylabel": "R² (log du prix au m²)",
+                "arret": f"arrêt : {c['n_arbres']} arbres",
+                "ecart": ["écart = surapprentissage", f"{virgule(r2t - r2v)} point de R²"],
+                "point": {"x": i95, "y": round(float(c["r2_val"][i95]), 4), "serie": 1,
+                          "texte": ["95 % du R² final", f"dès {i95} arbres"]},
+            }, 400)
         st.caption(
             f"Modèle A + B + C · {milliers(int(mt.n_entrainement))} ventes d'entraînement, "
             f"{milliers(int(mt.n_test))} de test · cible : log du prix au m².")
@@ -1018,46 +1149,34 @@ def section_regression():
         etapes = [("A", "A · physique"), ("AB", "A + B · + localisation"),
                   ("ABC", "A + B + C · + socio-éco")]
         bornes = np.exp(np.percentile(preds._obs, [0.5, 99.5]))
-        fig, axes = plt.subplots(1, 3, figsize=(13, 4.6), sharey=True)
-        b_k = bornes / 1000
-        for ax, (sous, titre) in zip(axes, etapes):
+        gains = {"A": "", "AB": f"+{virgule(r2['AB'] - r2['A'])} de R² avec la localisation",
+                 "ABC": f"+{virgule(r2['ABC'] - r2['AB'])} de R² avec le socio-économique"}
+        plans = []
+        for sous, titre in etapes:
             p = preds[preds.sous_ensemble == sous]
-            ecart = np.abs(p._pred - p._obs)
-            dans_bande = (ecart <= np.log(1.2)).mean()
-            # bande ±20 % autour de la prédiction parfaite
-            ax.fill_between(b_k, b_k / 1.2, b_k * 1.2, color=TEXTE2, alpha=0.10,
-                            lw=0, zorder=1)
-            # les plus grosses erreurs en dessous, les bonnes prédictions au-dessus
-            ordre = np.argsort(-ecart.values)
-            ax.scatter(np.exp(p._obs.values[ordre]) / 1000,
-                       np.exp(p._pred.values[ordre]) / 1000,
-                       s=11, alpha=0.8, c=p._obs.values[ordre],
-                       cmap=DEGRADE_POINTS.reversed(), edgecolors="none", zorder=2)
-            ax.plot(b_k, b_k, "--", color=TEXTE2, lw=1.2, zorder=3)
-            ax.set_xscale("log"); ax.set_yscale("log")
-            ax.set_xlim(*b_k); ax.set_ylim(*b_k)
-            ax.set_title(f"{titre}\nR² {r2[sous]:.2f}".replace(".", ","),
-                         color=TEXTE, fontsize=10.5, linespacing=1.5)
-            ax.text(0.04, 0.95, f"{dans_bande * 100:.0f} % des ventes à ±20 %",
-                    transform=ax.transAxes, va="top",
-                    fontsize=8.5, color=TEXTE,
-                    bbox=dict(boxstyle="round,pad=0.35", fc=CARTE, ec=NEUTRE, lw=0.6))
-            ax.set_xlabel(f"réel ({unite})")
-            reperes = [v for v in reperes_k
-                       if bornes[0] / 1000 <= v <= bornes[1] / 1000]
-            for axe in (ax.xaxis, ax.yaxis):
-                axe.set_major_locator(plt.FixedLocator(reperes))
-                axe.set_minor_locator(plt.NullLocator())
-                axe.set_major_formatter(plt.FuncFormatter(lambda v, _: f"{v:.0f}"))
-        axes[0].set_ylabel(f"prédit ({unite})")
-        fig.tight_layout(); fig_to_st(fig)
-        c1, c2, c3 = st.columns(3)
-        c1.metric("A · physique", f"R² {r2['A']:.2f}".replace(".", ","))
-        c2.metric("B · + localisation", f"R² {r2['AB']:.2f}".replace(".", ","),
-                  delta=f"+{r2['AB'] - r2['A']:.2f}".replace(".", ","))
-        c3.metric("C · + socio-éco", f"R² {r2['ABC']:.2f}".replace(".", ","),
-                  delta=f"+{r2['ABC'] - r2['AB']:.2f}".replace(".", ","))
+            dans_bande = float((np.abs(p._pred - p._obs) <= np.log(1.2)).mean())
+            plans.append({"nom": titre.split(" · ")[0], "titre": titre, "sous": gains[sous],
+                          "y": [round(float(v)) for v in np.exp(p._pred.values)],
+                          "chiffres": [round(float(r2[sous]), 3), round(dans_bande * 100)]})
+        base = preds[preds.sous_ensemble == etapes[0][0]]
+        graphique({
+            "type": "nuage", "cote": True, "log": True, "plans": plans,
+            "x": [round(float(v)) for v in np.exp(base._obs.values)],
+            "chiffres": [{"nom": "R² sur des ventes jamais vues", "d": 2},
+                         {"nom": "des ventes à ±20 % du prix réel", "d": 0, "suffixe": " %"}],
+            "dom": [float(bornes[0]), float(bornes[1])],
+            "ticks": [v * 1000 for v in reperes_k if bornes[0] <= v * 1000 <= bornes[1]],
+            "div": 1000, "dec": 1 if au_m2 else 0, "unite": unite, "nx": "réel", "ny": "prédit",
+            "xlabel": f"prix réel ({unite})", "ylabel": f"prix prédit ({unite})",
+            "bande": 1.2, "bande_nom": "±20 %", "diag": "prédiction parfaite",
+            "rampe": [[round(255 * v) for v in DEGRADE_POINTS(1 - t)[:3]]
+                      for t in np.linspace(0, 1, 5)],
+            "infos": ([f"{n_} · {s_:.0f} m²" for n_, s_ in zip(base.nom_commune, base.surface)]
+                      if "nom_commune" in base.columns else None),
+        }, 470)
+
         st.caption(
+            "→ pour ajouter un bloc de variables : les points glissent vers la diagonale. "
             "R² sur 20 % de ventes jamais vues · bande grise : ±20 %. Les gains "
             "dépendent de l'ordre A → B → C : la part juste de chaque bloc est en 1.4.")
 
@@ -1066,7 +1185,7 @@ def section_regression():
 def section_importance():
     with carte("importance"):
         if not tuile("importance", "Importance des variables",
-                     "permutation · classement à l'intérieur de chaque bloc", "▤"):
+                     "permutation · classement général, ou bloc par bloc", "▤"):
             return
         imp = lire_table("importance_variables")
         if imp.empty:
@@ -1074,27 +1193,340 @@ def section_importance():
         type_bien = st.radio("Type de bien", TYPES, horizontal=True,
                              label_visibility="collapsed", key="imp_type")
         imp = imp[imp.type == type_bien]
-        cols = st.columns(3)
-        for col, bloc in zip(cols, "ABC"):
+        ligne = lambda l_, v_, c_, rang=None: {
+            "nom": l_, "v": float(v_), "txt": virgule(v_, 3), "c": c_, "rang": rang,
+            "bulle": [["perte de R² quand on mélange la variable", virgule(v_, 4)]]}
+        tete_ = imp.nlargest(10, "perte_r2")
+        groupes = []
+        for bloc in "ABC":
             sous = imp[imp.bloc == bloc].nlargest(6, "perte_r2")
-            with col:
-                st.markdown(f'<p class="grp">{LIBELLES_BLOCS[bloc]}</p>',
-                            unsafe_allow_html=True)
-                fig, ax = plt.subplots(figsize=(4.3, 2.4))
-                y = np.arange(len(sous))[::-1]
-                # dégradé dans la teinte du bloc : la variable la plus importante
-                # en couleur pleine, la moins importante fondue vers le fond
-                n_b = len(sous)
-                teintes = [melange(COULEURS_BLOCS[bloc], CARTE, 0.62 * i / max(n_b - 1, 1))
-                           for i in range(n_b)]
-                ax.barh(y, sous.perte_r2, color=teintes, height=0.55)
-                ax.set_yticks(y, sous.libelle, fontsize=7.5)
-                ax.tick_params(axis="x", labelsize=7)
-                ax.set_xlabel("perte de R²", fontsize=7.5)
-                fig.tight_layout(); fig_to_st(fig)
+            n_b = len(sous)
+            groupes.append({
+                "titre": LIBELLES_BLOCS[bloc], "c": COULEURS_BLOCS[bloc],
+                "lignes": [ligne(l_, v_, melange(COULEURS_BLOCS[bloc], FOND_FENETRE,
+                                                 0.55 * i / max(n_b - 1, 1)))
+                           for i, (l_, v_) in enumerate(zip(sous.libelle, sous.perte_r2))]})
+        graphique({"type": "barres", "vues": [
+            {"nom": "Classement général", "libelle": 250, "valeur": 52,
+             "legende": [{"nom": LIBELLES_BLOCS[b_], "c": COULEURS_BLOCS[b_]} for b_ in "ABC"],
+             "groupes": [{"c": BLEU, "lignes": [
+                 dict(ligne(l_, v_, COULEURS_BLOCS[b_], i + 1), fort=i == 0)
+                 for i, (l_, v_, b_) in enumerate(zip(tete_.libelle, tete_.perte_r2, tete_.bloc))]}],
+             "xlabel": "perte de R² quand on mélange la variable · même échelle pour toutes"},
+            {"nom": "Bloc par bloc", "colonnes": 3, "par_groupe": True, "groupes": groupes,
+             "libelle": 178, "valeur": 46,
+             "xlabel": "perte de R² · échelle propre à chaque bloc"}]}, 372)
         st.caption(
             "Des variables corrélées se remplacent en partie : la perte se lit comme un "
             "classement, pas comme une mesure exacte.")
+
+
+# ── Types de territoire (1.6) ────────────────────────────────────────────────
+# Couleurs des six types, dans l'ordre du centre vers la périphérie. La luminosité
+# est monotone (du clair au foncé sur fond sombre, l'inverse sur fond clair) : deux
+# types voisins se distinguent par la teinte ET par la clarté.
+COULEURS_TERRITOIRES = {True: ["#ffe08a", "#ffa64d", "#ee6078", "#b058cc", "#4a60cf", "#30497f"],
+                        False: ["#dba424", "#e8742e", "#cf4268", "#96389a", "#523d9c", "#252e68"]}
+LARGEUR_CARTE_SVG = 1000
+# Les deux communes de la troisième étape : même type, prix très différents
+COMMUNES_ECHAPPE = ["75120", "93066"]          # Paris 20e, Saint-Denis
+
+
+def _code5(v):
+    return str(int(v)).zfill(5)
+
+
+@st.cache_data(show_spinner=False)
+def contours_communes():
+    """Contours des communes d'Île-de-France, projetés dans un dessin SVG de
+    1000 px de large : ({code: (nom, chemin)}, départements, cours d'eau, projection,
+    viewBox). None si le fichier des contours manque."""
+    f = DOSSIER_STATIC / "communes_idf.geojson"
+    if not f.exists():
+        return None
+    lon0, lat0 = 1.435, 49.25
+    ech = LARGEUR_CARTE_SVG / ((3.565 - lon0) * _KX)
+
+    def xy(p):
+        return (p[0] - lon0) * _KX * ech, (lat0 - p[1]) * _KY * ech
+
+    def chemin(lignes, fermer=True):
+        return "".join("M" + "L".join(f"{x:.1f},{y:.1f}" for x, y in map(xy, l))
+                       + ("Z" if fermer else "") for l in lignes)
+
+    def anneaux(geo):
+        polys = geo["coordinates"] if geo["type"] == "MultiPolygon" else [geo["coordinates"]]
+        return [a for p in polys for a in p]
+
+    communes = {}
+    for ft in json.loads(f.read_text(encoding="utf-8"))["features"]:
+        an = anneaux(ft["geometry"])
+        cx, cy = np.mean([xy(p) for p in max(an, key=len)], axis=0)
+        communes[ft["properties"]["code"]] = (ft["properties"]["nom"], chemin(an),
+                                              round(float(cx), 1), round(float(cy), 1))
+    deps = [chemin(anneaux(ft["geometry"])) for ft in departements_idf()["features"]]
+    eau_f = DOSSIER_STATIC / "cours_eau_idf.geojson"
+    eau = ([chemin(ft["geometry"]["coordinates"], fermer=False)
+            for ft in json.loads(eau_f.read_text(encoding="utf-8"))["features"]]
+           if eau_f.exists() else [])
+    hauteur = (lat0 - 48.115) * _KY * ech
+    return communes, deps, eau, f"0 0 {LARGEUR_CARTE_SVG} {hauteur:.0f}"
+
+
+VARIABLES_KMEANS = ["niveau de vie", "éloignement du métro", "éloignement du train",
+                    "lignes à 800 m", "densité", "part de maisons", "logement social",
+                    "bâti d'avant 1945"]
+
+
+@st.cache_data(show_spinner=False)
+def plan_kmeans():
+    """Les communes classées, projetées sur les deux premiers axes d'une ACP des
+    huit variables du K-means (mêmes variables centrées-réduites que
+    pipeline/segmenter.py). Renvoie ({code: (axe 1, axe 2)}, parts de variance,
+    variables qui tirent chaque axe), ou None si la table manque."""
+    t = lire_sql("SELECT code_commune, niveau_vie, dist_metro, dist_train, nb_lignes_800m, "
+                 "densite_hab, tx_maison, tx_log_soc, tx_bati_av45 FROM transactions_enrichies")
+    seg = lire_sql("SELECT code_commune FROM segments_communes")
+    if t.empty or seg.empty:
+        return None
+    g = t.groupby("code_commune")
+    c = g.median(numeric_only=True)
+    c["nb_lignes_800m"] = g.nb_lignes_800m.mean()
+    c = c[c.index.isin(seg.code_commune)].dropna()
+    if len(c) < 10:
+        return None
+    X = np.column_stack([c.niveau_vie, np.log(c.dist_metro.clip(lower=50)),
+                         np.log(c.dist_train.clip(lower=50)), c.nb_lignes_800m,
+                         np.log1p(c.densite_hab), c.tx_maison, c.tx_log_soc, c.tx_bati_av45])
+    Z = (X - X.mean(0)) / X.std(0)
+    _, s, vt = np.linalg.svd(Z, full_matrices=False)
+    # sens des axes : la densité vers la droite, le niveau de vie vers le haut
+    vt = vt[:2] * np.array([[np.sign(vt[0, 4]) or 1], [np.sign(vt[1, 0]) or 1]])
+    coords = Z @ vt.T
+    parts = (s ** 2 / (s ** 2).sum())[:2]
+    tirent = []
+    for axe in vt:
+        ordre = np.argsort(axe)
+        tirent.append(([VARIABLES_KMEANS[i] for i in ordre[::-1][:2]],
+                       [VARIABLES_KMEANS[i] for i in ordre[:2]]))
+    return ({_code5(k): (round(float(a), 3), round(float(b), 3))
+             for k, (a, b) in zip(c.index, coords)}, [float(v) for v in parts], tirent)
+
+
+@st.cache_data(show_spinner=False)
+def page_territoires(nom_style, cible=None, bien=None):
+    """Visuel interactif de la fenêtre 1.6 (HTML autonome, SVG) : la carte des
+    communes par type de territoire, puis les prix dévoilés type par type.
+
+    cible : code de la commune à mettre en avant (fenêtre 2.1), le visuel s'ouvre
+    alors sur les prix. None s'il manque une table ou un fichier.
+    bien : code de la commune du bien estimé (fenêtre 2.2) : visuel complet,
+    en deux étapes (son type, son prix), la commune suivie à chaque étape.
+    """
+    modele = DOSSIER_STATIC / "widget_territoires.html"
+    geo = contours_communes()
+    seg = lire_sql("SELECT code_commune, segment FROM segments_communes")
+    com = lire_sql("SELECT code_commune, nom_commune, prix_median_m2, revenu_median, "
+                   "nb_ventes FROM communes")
+    profil = lire_table("segments")
+    meta = lire_table("segments_meta")
+    if geo is None or seg.empty or profil.empty or meta.empty or not modele.exists():
+        return None
+    contours, deps, eau, viewbox = geo
+    sombre = bool(S["sombre"])
+    couleurs = COULEURS_TERRITOIRES[sombre]
+    m = meta.iloc[0]
+    type_de = {_code5(c): int(s) for c, s in zip(seg.code_commune, seg.segment)}
+    infos = {_code5(r.code_commune): r for r in com.itertuples()}
+    court = lambda nom: str(nom).replace(" Arrondissement", "")
+    entier = lambda v: None if v is None or pd.isna(v) else int(round(v))
+    acp = plan_kmeans()
+    plan = acp[0] if acp else {}
+    communes = []
+    for code, (nom, chemin, cx, cy) in contours.items():
+        r = infos.get(code)
+        communes.append([code, court(r.nom_commune) if r is not None else nom, chemin,
+                         type_de.get(code, -1),
+                         entier(r.prix_median_m2) if r is not None else None,
+                         entier(r.revenu_median) if r is not None else None,
+                         entier(r.nb_ventes) if r is not None else None, cx, cy,
+                         *plan.get(code, (None, None))])
+
+    profil = profil.sort_values("segment")
+    types = [{"nom": r.segment_nom, "n": int(r.nb_communes), "c": couleurs[int(r.segment)],
+              "prix": float(r.prix_median_m2)} for r in profil.itertuples()]
+    # communes classées sans coordonnées dans le plan (ne devrait pas arriver) : au centre
+    for c_ in communes:
+        if c_[3] >= 0 and c_[9] is None:
+            c_[9], c_[10] = 0.0, 0.0
+    if acp:
+        (px, nx), (py, ny) = acp[2]
+        plan1 = {"x": f"axe 1 · {pct(acp[1][0])} de la variance",
+                 "xs": f"← {', '.join(nx)}  ·  {', '.join(px)} →",
+                 "y": f"axe 2 · {pct(acp[1][1])}",
+                 "ys": f"← {ny[0]}  ·  {py[0]} →"}
+    else:
+        plan1 = {"x": "", "xs": "", "y": "", "ys": ""}
+    classees = [c_ for c_ in communes if c_[3] >= 0 and c_[4] and c_[5]]
+    nv = [c_[5] for c_ in classees]
+    px_max = max(c_[4] for c_ in classees)
+    plan2 = {"x": [min(nv) - 1500, max(nv) + 1500], "y": [0, px_max * 1.06],
+             "gx": [v for v in range(10000, 80001, 10000) if min(nv) - 1000 < v < max(nv) + 1000],
+             "gy": [v for v in range(2000, 30001, 2000) if v < px_max * 1.04]}
+    r2 = pct(m.r2_prix_explique)
+    nb = int(m.nb_communes)
+    # ce qui échappe : deux communes du même type aux prix très différents
+    e = [c for c in COMMUNES_ECHAPPE if c in type_de and c in infos]
+    meme = len(e) == 2 and type_de[e[0]] == type_de[e[1]]
+    if meme:
+        a, b = infos[e[0]], infos[e[1]]
+        phrase3 = (f"<b>{court(a.nom_commune)}</b> ({milliers(round(a.prix_median_m2, -2))} €/m²) et "
+                   f"<b>{court(b.nom_commune)}</b> ({milliers(round(b.prix_median_m2, -2))} €/m²) ont le "
+                   f"même profil, « {types[type_de[e[0]]]['nom']} ». L'adresse parisienne "
+                   f"elle-même n'est dans aucune variable.")
+    else:
+        phrase3 = "Au sein d'un même type, les prix varient encore : le type ne dit pas tout."
+    phrase2 = ("Les mêmes communes, replacées selon leur niveau de vie et leur <b>prix médian "
+               "au m²</b> : les types, formés sans les prix, s'étagent du moins cher au plus cher.")
+    if cible:
+        ici = infos.get(cible)
+        nom_ici = court(ici.nom_commune) if ici is not None else "Cette commune"
+        phrase2 = (f"<b>{nom_ici}</b> appartient au type « {types[type_de[cible]]['nom']} ». "
+                   if cible in type_de else
+                   f"<b>{nom_ici}</b> compte moins de {int(m.ventes_min)} ventes : elle n'est "
+                   f"pas classée. ") + "Un point = une commune : son niveau de vie et son prix médian au m²."
+    pied2 = (f"Taille d'un point = nombre de ventes · {r2} : part de la dispersion du prix "
+             f"médian (en log) expliquée par le type")
+    textes = [
+        {"bouton": "1 · Sans les prix", "etape": "Sans les prix",
+         "titre": f"{['Zéro', 'Un', 'Deux', 'Trois', 'Quatre', 'Cinq', 'Six', 'Sept', 'Huit'][min(len(types), 8)]} "
+                  f"types de territoire",
+         "phrase": f"Le K-means n'a reçu <b>ni prix ni coordonnées</b> : seulement huit variables "
+                   f"(niveau de vie, desserte, densité, bâti) pour {nb} communes. À droite, ces "
+                   f"communes dans le plan qui résume le mieux ces variables ; à gauche, la "
+                   f"géographie réapparaît d'elle-même.",
+         "pied": "Taille d'un point = nombre de ventes · projection ACP des 8 variables · "
+                 "survoler ou cliquer un type pour l'isoler"},
+        {"bouton": "2 · Les prix", "etape": "On dévoile les prix",
+         "titre": f'<span class="gros">{r2}</span><span class="suite">des écarts de prix entre '
+                  f'communes tiennent au seul type de territoire.</span>',
+         "phrase": phrase2, "pied": pied2},
+        {"bouton": "3 · Ce qui échappe", "etape": "Ce qui échappe",
+         "titre": "Même type, prix du simple au double" if meme else "Ce que le type ne dit pas",
+         "phrase": phrase3, "pied": pied2},
+    ]
+    if bien and not cible:
+        textes = textes_bien(bien, infos.get(bien), type_de, types, profil, m, court)
+    donnees = {"r2": r2, "nb": nb, "ventes_min": int(m.ventes_min), "plan1": plan1, "plan2": plan2,
+               "echappe": e if meme else [], "type_echappe": type_de[e[0]] if meme else None,
+               "cible": cible, "bien": bien if not cible else None, "textes": textes}
+    remplir = {
+        "__FOND__": FOND if cible else FOND_FENETRE, "__TEXTE__": TEXTE, "__TEXTE2__": TEXTE2,
+        "__TEXTE3__": TEXTE3, "__BORD__": BORDURE, "__RECIT__": RECIT_ACCENT,
+        "__SUR_RECIT__": SUR_ACCENT,
+        "__HALO__": FOND if cible else (CARTE2 if MODE_SCENES and sombre else FOND_FENETRE),
+        "__VIDE__": _melange(FOND, TEXTE3, 0.16 if sombre else 0.2),
+        "__TRAIT__": _melange(FOND, TEXTE3, 0.75), "__EAU__": "#5a94e0" if sombre else "#7fb0e6",
+        "__ZOOM__": ECHELLE_WIDGETS, "__POLICE__": POLICE_WIDGETS,
+        "__POLICE_TITRE__": ('"Fraunces", Georgia, serif' if MODE_SCENES
+                             else f'{POLICE_WIDGETS}, "Segoe UI", system-ui, sans-serif'),
+        "__VIEWBOX__": viewbox, "__VENTES_MIN__": int(m.ventes_min),
+        "__COMMUNES__": json.dumps(communes, ensure_ascii=False, separators=(",", ":")),
+        "__DEPS__": json.dumps(deps, separators=(",", ":")),
+        "__COURS_EAU__": json.dumps(eau, separators=(",", ":")),
+        "__TYPES__": json.dumps(types, ensure_ascii=False),
+        "__META__": json.dumps(donnees, ensure_ascii=False),
+    }
+    page = modele.read_text(encoding="utf-8").replace("<style>", "<style>\n" + POLICES_EMBARQUEES, 1)
+    for k_, v_ in remplir.items():
+        page = page.replace(k_, str(v_))
+    return page
+
+
+def textes_bien(code, r, type_de, types, profil, m, court):
+    """Les deux étapes du visuel de la fenêtre 2.2 : le type de la commune du
+    bien (sans les prix), puis son prix face à celui de son type."""
+    nom = court(r.nom_commune) if r is not None else "Cette commune"
+    pied1 = ("Taille d'un point = nombre de ventes · projection ACP des 8 variables · "
+             "survoler ou cliquer un type pour l'isoler")
+    pied2 = ("Taille d'un point = nombre de ventes · un point = une commune : son niveau de "
+             "vie et son prix médian au m²")
+    if code not in type_de:
+        return [{"bouton": "1 · Son type", "etape": "Sans les prix",
+                 "titre": f"{nom} n'est pas classée",
+                 "phrase": f"<b>{nom}</b> compte moins de {int(m.ventes_min)} ventes en 2025 : "
+                           f"trop peu pour un prix médian fiable, le K-means l'a laissée de côté. "
+                           f"L'estimation, elle, reste possible : elle part du bien et de son "
+                           f"adresse.", "pied": pied1},
+                {"bouton": "2 · Son prix", "etape": "On dévoile les prix",
+                 "titre": f"{nom} n'est pas classée",
+                 "phrase": "Les communes classées, replacées selon leur niveau de vie et leur "
+                           "prix médian au m².", "pied": pied2}]
+    t = type_de[code]
+    ty = types[t]
+    ligne = profil[profil.segment == t].iloc[0]
+    autres = ty["n"] - 1
+    prix_c = r.prix_median_m2 if r is not None else None
+    phrase1 = (f"Le K-means range <b>{nom}</b> avec {autres} autres communes, sur ses seules "
+               f"huit variables (niveau de vie, desserte, densité, bâti), <b>sans voir un seul "
+               f"prix</b>. À droite, sa place dans le plan de l'ACP ; à gauche, les communes "
+               f"du même profil.")
+    if prix_c is None or pd.isna(prix_c):
+        titre2, phrase2 = f"Type « {ty['nom']} »", "Prix médian de la commune indisponible."
+    else:
+        ecart = prix_c / ty["prix"] - 1
+        p25, p75 = float(ligne.prix_p25), float(ligne.prix_p75)
+        if prix_c > p75:
+            place = "dans le quart le plus cher de son type"
+        elif prix_c < p25:
+            place = "dans le quart le moins cher de son type"
+        else:
+            place = "dans la moitié centrale de son type"
+        titre2 = (f'<span class="gros">{milliers(round(prix_c, -2))} €</span>'
+                  f'<span class="suite">le m² médian à {nom}, contre '
+                  f'{milliers(round(ty["prix"], -2))} € pour son type.</span>')
+        phrase2 = (f"<b>{nom}</b> est {pct(abs(ecart))} {'au-dessus' if ecart >= 0 else 'en dessous'} "
+                   f"de la médiane de son type, {place} (de {milliers(round(p25, -2))} à "
+                   f"{milliers(round(p75, -2))} €/m² pour la moitié centrale). Le type situe "
+                   f"le bien ; le modèle d'estimation affine ensuite, à l'adresse.")
+    return [{"bouton": "1 · Son type", "etape": "Sans les prix",
+             "titre": f"Type « {ty['nom']} »", "phrase": phrase1, "pied": pied1},
+            {"bouton": "2 · Son prix", "etape": "On dévoile les prix",
+             "titre": titre2, "phrase": phrase2, "pied": pied2}]
+
+
+def section_situer(code=None):
+    """Fenêtre 2.2 : le visuel de la 1.6, la commune du bien estimé suivie.
+
+    code : commune du bien (passée par la fenêtre 2.1 dans le design à onglets) ;
+    sinon celle retenue lors du dernier passage en 2.1, sinon l'adresse par défaut."""
+    code = _code5(code or st.session_state.get("bien_code") or COORD_DEFAUT[3])
+    with carte("situer"):
+        seg = lire_sql("SELECT s.segment_nom, s.nb_communes FROM segments_communes c "
+                       "JOIN segments s USING (segment) WHERE CAST(c.code_commune AS TEXT) "
+                       "IN (?, ?)", (code, code.lstrip("0")))
+        nom = lire_sql("SELECT nom_commune FROM communes WHERE CAST(code_commune AS TEXT) "
+                       "IN (?, ?)", (code, code.lstrip("0")))
+        nom = str(nom.nom_commune.iloc[0]).replace(" Arrondissement", "") if not nom.empty \
+            else "Cette commune"
+        if seg.empty:
+            chiffre, texte = "—", (f"{nom} n'est pas classée : trop peu de ventes pour un "
+                                   f"prix médian fiable.")
+        else:
+            chiffre = seg.segment_nom.iloc[0]
+            texte = (f"le type de territoire de {nom}, partagé avec "
+                     f"{int(seg.nb_communes.iloc[0]) - 1} autres communes.")
+        bandeau_recit(
+            "2.2 · Situer", "Le bien dans les types de territoire",
+            f"<b>Comment ?</b> On reprend le K-means de l'étape 1.6 (541 communes, huit "
+            f"variables, aucun prix) et on y suit la commune du bien : <b>{nom}</b>.",
+            f'<span style="font-size:0.62em;line-height:1.15;display:block">{chiffre}</span>',
+            texte, "K-means sur 541 communes · le prix n'est pas utilisé")
+        page = page_territoires(NOM_STYLE, None, code)
+        if page is None:
+            st.info(MSG_SEGMENTS_ABSENTS + "  (et static/communes_idf.geojson)")
+            return
+        iframe_html(page, 640 if MODE_SCENES else 600, mobile=900)
 
 
 def section_clustering(surbrillance_code=None):
@@ -1103,67 +1535,12 @@ def section_clustering(surbrillance_code=None):
         if not surbrillance_code:
             tuile("clustering", "Types de territoire",
                   "K-means sur 541 communes · le prix n'est pas utilisé")
-        seg = lire_sql("SELECT s.code_commune, s.segment, s.segment_nom, "
-                       "c.nom_commune, c.revenu_median, c.prix_median_m2, c.nb_ventes "
-                       "FROM segments_communes s JOIN communes c "
-                       "ON CAST(c.code_commune AS INTEGER) = s.code_commune")
-        profil = lire_table("segments")
-        meta = lire_table("segments_meta")
-        if seg.empty or profil.empty:
-            st.info(MSG_SEGMENTS_ABSENTS); return
-        m = meta.iloc[0]
-        if surbrillance_code:      # en 1.6, le bandeau le dit déjà (« À retenir »)
-            st.markdown(
-                f'<p style="font-size:12.5px;color:{DOUX};margin:0 2px 6px">Le type de '
-                f'territoire, défini <b>sans voir un seul prix</b>, explique '
-                f'<b>{pct(m.r2_prix_explique)}</b> des écarts de prix entre communes.</p>',
-                unsafe_allow_html=True)
-        g, d = st.columns([1.25, 1])
-        with g:
-            fig, ax = plt.subplots(figsize=(6.6, 3.3))
-            for k in sorted(seg.segment.unique()):
-                sous = seg[seg.segment == k]
-                ax.scatter(sous.revenu_median / 1000, sous.prix_median_m2 / 1000,
-                           s=10 + sous.nb_ventes / 25, alpha=0.75,
-                           color=COULEURS_SEGMENTS[int(k)], edgecolors="none",
-                           label=sous.segment_nom.iloc[0])
-            if surbrillance_code is not None:
-                ici = seg[seg.code_commune == int(surbrillance_code)]
-                if not ici.empty:
-                    r = ici.iloc[0]
-                    ax.scatter([r.revenu_median / 1000], [r.prix_median_m2 / 1000],
-                               marker="D", s=70, facecolor=TEXTE,
-                               edgecolor=BLEU, linewidth=1.5, zorder=5)
-                    ax.annotate(r.nom_commune, (r.revenu_median / 1000,
-                                r.prix_median_m2 / 1000), fontsize=7,
-                                color=TEXTE, xytext=(6, 4),
-                                textcoords="offset points")
-            ax.set_xlabel("niveau de vie médian (k€, Filosofi)")
-            ax.set_ylabel("prix médian (k€/m²)")
-            ax.legend(frameon=False, fontsize=6.3, loc="upper left",
-                      labelcolor=TEXTE2)
-            fig.tight_layout(); fig_to_st(fig)
-        with d:
-            lignes = "".join(
-                f'<tr><td style="padding:3px 8px 3px 0"><span style="color:'
-                f'{COULEURS_SEGMENTS[int(r.segment)]}">●</span> {r.segment_nom}</td>'
-                f'<td style="text-align:right;padding:3px 8px">{int(r.nb_communes)}</td>'
-                f'<td style="text-align:right;padding:3px 8px">'
-                f'{r.niveau_vie / 1000:.1f} k€</td>'
-                f'<td style="text-align:right;padding:3px 0">'
-                f'{r.prix_median_m2:,.0f} €</td></tr>'.replace(",", "\u202f")
-                for r in profil.sort_values("segment").itertuples())
-            st.markdown(
-                f"""<table style="font-size:11.5px;color:{DOUX};width:100%">
-                <tr style="color:{TEXTE3}"><td>Type</td><td style="text-align:right">
-                communes</td><td style="text-align:right">niveau de vie</td>
-                <td style="text-align:right">prix/m²</td></tr>{lignes}</table>""",
-                unsafe_allow_html=True)
-        if surbrillance_code:      # en 1.6, « Ce qui échappe » le dit déjà
-            st.caption(
-                "Prix ignorés par la segmentation. Paris 20e et Saint-Denis ont le même "
-                "profil mais des prix du simple au double : l'adresse parisienne n'est "
-                "dans aucune variable.")
+        page = page_territoires(NOM_STYLE, _code5(surbrillance_code) if surbrillance_code else None)
+        if page is None:
+            st.info(MSG_SEGMENTS_ABSENTS + "  (et static/communes_idf.geojson)")
+            return
+        iframe_html(page, 500 if surbrillance_code else 640 if MODE_SCENES else 600,
+                    mobile=860)
 
 
 # ---------------------------------------------------------------------------
@@ -1253,6 +1630,7 @@ def section_pricer():
         return
     ref = com.loc[code]
     commune = ref["nom_commune"]
+    st.session_state["bien_code"] = code      # pour la fenêtre 2.2 (Situer)
 
     # --- estimation ---
     emplacement = variables_emplacement(lat, lon, float(ref["p95_dist_station"]))
@@ -1379,26 +1757,27 @@ def section_pricer():
                                  f'<p class="poi-l">{lab}</p></div>' for n, lab in tuiles)
                        + "</div>", unsafe_allow_html=True)
 
-    with st.expander(f"Situer ce bien : les ventes comparables à {commune} et son type de "
-                     f"territoire"):
+    with st.expander(f"Situer ce bien : les ventes comparables à {commune}"):
         st.markdown(f'<p class="tt-s" style="margin:2px">{commune} · {libelle_comp} '
                     f'({type_bien.lower()}s, 2025) — l\'estimation est le trait bleu</p>',
                     unsafe_allow_html=True)
-        fig, ax = plt.subplots(figsize=(13, 2.2))
         if len(ppm_com):
-            _, _, barres = ax.hist(ppm_com / 1000, bins=30, edgecolor=CARTE,
-                                   linewidth=0.6)
-            for barre, c in zip(barres, couleurs_degrade(len(barres))[::-1]):
-                barre.set_facecolor(c)
-            ax.axvline(ppm / 1000, color=BLEU2, lw=1.8)
-            ax.annotate(f"{ppm:,.0f} €/m²".replace(",", " "),
-                        (ppm / 1000, ax.get_ylim()[1] * 0.9), xytext=(7, 0),
-                        textcoords="offset points", color=BLEU2, fontsize=8,
-                        va="center", bbox=dict(boxstyle="round,pad=0.3", fc=CARTE,
-                                               ec=BLEU2, lw=0.6))
-        ax.set_xlabel("k€/m²"); ax.set_ylabel("ventes")
-        fig.tight_layout(); fig_to_st(fig)
-        section_clustering(surbrillance_code=code)
+            comptes, bords = np.histogram(ppm_com, bins=30)
+            dom = [float(min(bords[0], ppm * 0.97)), float(max(bords[-1], ppm * 1.03))]
+            pas_t = next(p for p in (500, 1000, 2000, 5000, 10000) if (dom[1] - dom[0]) / p <= 9)
+            graphique({
+                "type": "histo", "unite": "€/m²", "quoi": "ventes", "div": 1000,
+                "bins": [[round(float(a_)), round(float(b_)), int(n_)]
+                         for a_, b_, n_ in zip(bords[:-1], bords[1:], comptes)],
+                "couleurs": [_hex(c_) for c_ in couleurs_degrade(len(comptes))[::-1]],
+                "dom": dom,
+                "ticks": [v for v in range(0, 60001, pas_t) if dom[0] <= v <= dom[1]],
+                "traits": [{"x": float(ppm), "c": BLEU2,
+                            "nom": f"estimation : {milliers(ppm)} €/m²"}],
+                "xlabel": "prix au m² (milliers d'euros)"}, 220, fond=FOND)
+    if not MODE_SCENES:
+        # dans le fragment : la fenêtre 2.2 suit l'adresse saisie sans recalcul de la page
+        section_situer(code)
 
 
 def lecture_recouvrement(v, contrib, surface, prix):
@@ -1447,7 +1826,7 @@ def lire_annonces(requete: str, params: tuple = ()) -> pd.DataFrame:
 
 
 def section_collecte_annonces():
-    with carte():
+    with carte("ann_collecte"):
         if not tuile("ann_collecte", "Collecte, nettoyage et localisation",
                      "même règle d'anomalie que DVF · adresse jamais publiée → cascade",
                      "⛃"):
@@ -1457,56 +1836,48 @@ def section_collecte_annonces():
                             "GROUP BY precision")
         if ent.empty:
             st.info(MSG_ANNONCES_ABSENTES); return
-        g, d = st.columns([1.35, 1])
-        with g:
-            n = len(ent)
-            fig, ax = plt.subplots(figsize=(6.8, 0.36 * n + 0.6))
-            y = np.arange(n)[::-1]
-            cols = couleurs_degrade(n)
-            ax.barh(y, ent.nb_annonces, color=cols, height=0.55)
-            ax.set_yticks(y, ent.etape)
-            for yi, v in zip(y, ent.nb_annonces):
-                ax.text(v + ent.nb_annonces.max() * 0.012, yi,
-                        f"{v:,}".replace(",", " "), va="center", fontsize=7.5,
-                        color=DOUX)
-            ax.set_xlim(0, ent.nb_annonces.max() * 1.15)
-            ax.set_xlabel("annonces")
-            fig.tight_layout(); fig_to_st(fig)
-        with d:
-            st.markdown('<p class="grp">Précision de la position</p>',
-                        unsafe_allow_html=True)
-            if loc.empty:
-                st.info("Lance  python annonces/localiser_annonces.py")
-            else:
-                ordre = ["gps", "rue", "quartier", "arrondissement"]
-                loc = loc.set_index("precision").reindex(ordre).fillna(0)
-                total = loc.n.sum()
-                fig, ax = plt.subplots(figsize=(4.6, 0.55))
-                gauche = 0
-                for k in ordre:
-                    v = loc.loc[k, "n"] / total
-                    ax.barh([0], [v], left=gauche, color=COULEURS_PRECISION[k],
-                            height=0.6)
-                    if v > 0.06:
-                        ax.text(gauche + v / 2, 0, f"{k}\n{v:.0%}", ha="center",
-                                va="center", fontsize=7, color="#0b0b0e")
-                    gauche += v
-                ax.set_xlim(0, 1); ax.axis("off")
-                fig.tight_layout(); fig_to_st(fig)
-                st.caption("GPS affiché par l'annonce › rue citée dans la "
-                           "description (géocodage IGN, écart médian 180 m au GPS) "
-                           "› centre du quartier (290 m) › centre de l'arrondissement.")
-            rep = representativite()
-            if not rep.empty:
-                st.markdown('<p class="grp">Représentativité <span>— prix/m² médian '
-                            'annonces vs ventes DVF</span></p>', unsafe_allow_html=True)
-                ecart = (rep.annonces / rep.dvf - 1)
-                corr = np.corrcoef(rep.annonces, rep.dvf)[0, 1]
-                st.markdown(
-                    f'<p style="font-size:12px;color:{DOUX};margin:0">Écart moyen '
-                    f'<b>{ecart.mean():+.1%}</b> (négociation et décalage de dates) · '
-                    f'corrélation <b>{corr:.2f}</b> sur 20 arrondissements</p>'
-                    .replace(".", ","), unsafe_allow_html=True)
+        avant = [None] + list(ent.nb_annonces[:-1])
+        entonnoir = {
+            "type": "barres", "libelle": 262, "valeur": 64,
+            "entete": "De la collecte au jeu d'étude <span>— hachuré : écarté à cette étape</span>",
+            "groupes": [{"c": BLEU, "lignes": [
+                {"nom": et, "v": int(v_), "txt": milliers(v_),
+                 "fantome": int(avant[i]) if i and avant[i] > v_ else None,
+                 "txt2": f"− {milliers(avant[i] - v_)}" if i and avant[i] > v_ else None,
+                 "fort": i in (0, len(ent) - 1),
+                 "bulle": [["annonces restantes", milliers(v_)]]
+                          + ([["écartées à cette étape", milliers(avant[i] - v_)]] if i else [])}
+                for i, (et, v_) in enumerate(zip(ent.etape, ent.nb_annonces))]}]}
+        droite = []
+        if not loc.empty:
+            ordre = ["gps", "rue", "quartier", "arrondissement"]
+            loc = loc.set_index("precision").reindex(ordre).fillna(0)
+            total = loc.n.sum()
+            noms_p = {"gps": ("GPS affiché par l'annonce", "position exacte"),
+                      "rue": ("sinon, rue citée dans le texte", "géocodage IGN · écart médian 180 m"),
+                      "quartier": ("sinon, centre du quartier", "écart médian 290 m"),
+                      "arrondissement": ("sinon, centre de l'arrondissement", "en dernier recours")}
+            droite.append({"type": "parts", "colonnes": 1, "quoi": "annonces",
+                           "entete": "Où est le bien ? <span>— l'adresse n'est jamais publiée</span>",
+                           "parts": [{"nom": noms_p[k][0], "detail": noms_p[k][1],
+                                      "v": float(loc.loc[k, "n"]), "c": COULEURS_PRECISION[k],
+                                      "txt": pct(loc.loc[k, "n"] / total)} for k in ordre]})
+        rep = representativite()
+        if not rep.empty:
+            ecart = (rep.annonces / rep.dvf - 1)
+            corr = np.corrcoef(rep.annonces, rep.dvf)[0, 1]
+            droite.append({"type": "tuiles",
+                           "entete": "Représentativité <span>— prix au m² médian, annonces contre ventes DVF</span>",
+                           "tuiles": [{"v": pct(ecart.mean(), signe=True, d=1),
+                                       "nom": "au-dessus des ventes : négociation et décalage de dates"},
+                                      {"v": virgule(corr),
+                                       "nom": f"de corrélation sur {len(rep)} arrondissements"}]})
+        if loc.empty:
+            st.info("Lance  python annonces/localiser_annonces.py")
+        # egal : gauche et droite calées sur la même hauteur, sans vide en bas
+        graphique({"type": "compose", "largeurs": "minmax(0, 1.25fr) minmax(0, 1fr)",
+                   "egal": True, "colonnes": [[entonnoir], droite]},
+                  max(34 * len(ent) + 50, 385))
 
 
 @st.cache_data
@@ -1699,39 +2070,31 @@ def section_decomposition_annonces():
         p = parts[parts.modele == modele].set_index("bloc").part.reindex(
             [b[0] for b in BLOCS_ANNONCES])
         total = p.sum()
-        g, d = st.columns([1, 2])
-        with g:
-            fig, ax = plt.subplots(figsize=(3.0, 2.6))
-            ax.pie(p.clip(lower=0).values, startangle=90, counterclock=False,
-                   colors=[COULEUR_BLOC[k] for k in p.index],
-                   wedgeprops=dict(width=0.38, edgecolor=CARTE, linewidth=1.5))
-            ax.text(0, 0.08, f"R² {_virgule(total, '{:.2f}')}", ha="center",
-                    fontsize=15, color=TEXTE)
-            ax.text(0, -0.2, "prix au m²", ha="center", fontsize=7.5, color=TEXTE3)
-            ax.set_aspect("equal"); ax.axis("off")
-            fig.tight_layout()
-            _, centre, _ = st.columns([0.08, 1, 0.08])
-            with centre:
-                fig_to_st(fig, 300)
-        with d:
-            lignes = "".join(
-                f'<tr><td style="padding:3px 8px 3px 0"><span style="color:'
-                f'{COULEUR_BLOC[k]}">●</span> {k} · {LIBELLE_BLOC[k]}</td>'
-                f'<td style="text-align:right">{_virgule(v)}</td>'
-                f'<td style="text-align:right;color:{TEXTE3}">{v / total:.0%}</td></tr>'
-                for k, v in p.items())
-            st.markdown(
-                f'<table style="font-size:12px;color:{DOUX};width:100%">'
-                f'<tr style="color:{TEXTE3}"><td>Bloc</td><td style="text-align:right">'
-                f'part du R²</td><td style="text-align:right">en % de l\'expliqué</td></tr>{lignes}'
-                f'</table>', unsafe_allow_html=True)
-            st.markdown('<p class="grp">Gain ajouté en dernier <span>— ce que seuls '
-                        'le texte et les photos expliquent</span></p>',
-                        unsafe_allow_html=True)
-            gm = gains[gains.modele == modele].set_index("ajout").gain
-            c1, c2, c3 = st.columns(3)
-            for col, k in zip((c1, c2, c3), ("D", "E", "D+E")):
-                col.metric(k, f"+{_virgule(gm.get(k, np.nan))}")
+        bloc_ = lambda k: {"nom": f"{k} · {LIBELLE_BLOC[k]}", "v": float(p[k]),
+                           "txt": _virgule(p[k]), "c": COULEUR_BLOC[k]}
+        dans_dvf = [k for k in ("A", "B", "C") if k in p.index]
+        de_l_annonce = [k for k in p.index if k not in dans_dvf]
+        graphique({
+            "type": "decomposition", "titre": f"R² {_virgule(total, '{:.2f}')}",
+            "sous": "du prix au m², réparti entre les six blocs (parts de Shapley)",
+            "groupes": [
+                {"nom": "Ce que DVF voit déjà", "detail": "surface, adresse, quartier",
+                 "blocs": [bloc_(k) for k in dans_dvf]},
+                {"nom": "Ce que seule l'annonce apporte", "detail": "étage, DPE, texte, photos",
+                 "blocs": [bloc_(k) for k in de_l_annonce]}]}, 268)
+        autre = parts[parts.modele != modele].set_index("bloc").part.reindex(p.index)
+        if autre.notna().all():
+            ecart_max = float((p - autre).abs().max())
+            st.caption(f"Avec l'autre modèle ({NOMS_MODELES.get(parts[parts.modele != modele].modele.iloc[0])}) : "
+                       f"R² {_virgule(autre.sum(), '{:.2f}')}, et aucune part ne bouge de plus de "
+                       f"{_virgule(ecart_max, '{:.3f}')} : les conclusions ne dépendent pas du modèle.")
+        st.markdown('<p class="grp">Gain ajouté en dernier <span>— ce que seuls '
+                    'le texte et les photos expliquent, une fois tout le reste connu</span></p>',
+                    unsafe_allow_html=True)
+        gm = gains[gains.modele == modele].set_index("ajout").gain
+        c1, c2, c3 = st.columns(3)
+        for col, k in zip((c1, c2, c3), ("D", "E", "D+E")):
+            col.metric(k, f"+{_virgule(gm.get(k, np.nan))}")
         if not rob.empty:
             r = rob.set_index("sous_ensemble").r2_prix_m2
             base_, avec_d, avec_e = (r.get(k) for k in
@@ -1768,24 +2131,18 @@ def section_modeles_annonces():
         nomme = (meta.filter(like="informations nommées").iloc[0, 0]
                  if not meta.empty and meta.filter(like="informations nommées").shape[1]
                  else np.nan)
-        fig, ax = plt.subplots(figsize=(13, 2.9))
-        ax.bar(x - 0.19, gb, 0.36, color=BLEU, label="gradient boosting")
-        ax.bar(x + 0.19, nn, 0.36, color="#8a6fd1", label="réseau de neurones (MLP)")
-        for xi, a, b in zip(x, gb, nn):
-            for dx, val in ((-0.19, a), (0.19, b)):
-                ax.text(xi + dx, val + 0.01, _virgule(val), ha="center", fontsize=7,
-                        color=DOUX)
+        net = lambda v_: None if pd.isna(v_) else round(float(v_), 4)
+        spec = {"type": "colonnes", "ymax": 0.8, "ty": [0, 0.2, 0.4, 0.6, 0.8],
+                "ylabel": "R² du prix au m²",
+                "categories": [{"nom": e_, "long": s_} for s_, e_ in etapes],
+                "series": [{"nom": "gradient boosting", "c": BLEU, "v": [net(v_) for v_ in gb]},
+                           {"nom": "réseau de neurones (MLP)", "c": "#8a6fd1",
+                            "v": [net(v_) for v_ in nn]}]}
         if not np.isnan(nomme):
-            ax.bar(len(etapes) + 0.2, nomme, 0.5, color="#1baf7a",
-                   label="gradient boosting, informations nommées")
-            ax.text(len(etapes) + 0.2, nomme + 0.01, _virgule(nomme), ha="center",
-                    fontsize=7, color=DOUX)
-            x = np.append(x, len(etapes) + 0.2)
-        ax.set_xticks(x, [e for _, e in etapes] + (["+C + infos\nnommées"]
-                                                   if not np.isnan(nomme) else []))
-        ax.set_ylim(0, 0.8); ax.set_ylabel("R² prix au m²")
-        ax.legend(frameon=False, fontsize=7.5, labelcolor=TEXTE2, loc="upper left")
-        fig.tight_layout(); fig_to_st(fig)
+            spec["extra"] = {"nom": "gradient boosting, informations nommées", "c": "#1baf7a",
+                             "v": float(nomme), "etiquette": "+C + infos nommées",
+                             "long": "A + A' + B + C + informations nommées"}
+        graphique(spec, 310)
         st.caption(
             "Jeu égal ; le réseau de neurones exploite un peu mieux texte et photos. "
             "Barre verte : 30 informations nommées font mieux que les vecteurs bruts.")
@@ -1812,27 +2169,24 @@ def section_effets_annonces():
         if not tout_voir:
             e = e[notable]
         signif = e.p_valeur < 0.05
-        fig, ax = plt.subplots(figsize=(13, 0.26 * len(e) + 0.6))
-        y = np.arange(len(e))
-        couleurs = [COULEURS_GROUPE[g] if s else NEUTRE
-                    for g, s in zip(e.groupe, signif)]
-        ax.barh(y, e.effet_pct, color=couleurs, height=0.6)
-        ax.errorbar(e.effet_pct, y, xerr=[e.effet_pct - e.ic_bas_pct,
-                                          e.ic_haut_pct - e.effet_pct],
-                    fmt="none", ecolor=AXE, elinewidth=0.8, capsize=2)
-        ax.axvline(0, color=GRIS, lw=0.8)
-        ax.set_yticks(y, e.libelle, fontsize=7.5)
-        ax.set_xlabel("effet sur le prix (%), à caractéristiques et emplacement égaux")
-        from matplotlib.patches import Patch
-        # légende limitée aux groupes réellement affichés en couleur
         groupes_vus = set(e.groupe[signif])
-        poignees = [Patch(color=c, label=g) for g, c in COULEURS_GROUPE.items()
-                    if g in groupes_vus]
-        if (~signif).any():
-            poignees.append(Patch(color=NEUTRE, label="non significatif (p ≥ 5 %)"))
-        ax.legend(handles=poignees, frameon=False, fontsize=7.5, labelcolor=TEXTE2,
-                  loc="lower right")
-        fig.tight_layout(); fig_to_st(fig)
+        graphique({
+            "type": "barres", "libelle": 340, "valeur": 66,
+            "legende": [{"nom": g_, "c": c_} for g_, c_ in COULEURS_GROUPE.items() if g_ in groupes_vus]
+                       + ([{"nom": "non significatif (p ≥ 5 %)", "c": NEUTRE}] if (~signif).any() else []),
+            "groupes": [{"c": NEUTRE, "lignes": [
+                {"nom": l_.libelle, "v": float(l_.effet_pct), "lo": float(l_.ic_bas_pct),
+                 "hi": float(l_.ic_haut_pct), "txt": pct(l_.effet_pct / 100, signe=True, d=1),
+                 "c": COULEURS_GROUPE[l_.groupe] if l_.p_valeur < 0.05 else NEUTRE,
+                 "doux": bool(l_.p_valeur >= 0.05),
+                 "bulle": [["effet sur le prix", pct(l_.effet_pct / 100, signe=True, d=1)],
+                           ["intervalle de confiance à 95 %",
+                            f"{pct(l_.ic_bas_pct / 100, signe=True, d=1)} à "
+                            f"{pct(l_.ic_haut_pct / 100, signe=True, d=1)}"],
+                           ["information tirée de", l_.groupe]]}
+                for l_ in e.iloc[::-1].itertuples()]}],
+            "xlabel": "effet sur le prix, à caractéristiques et emplacement égaux · trait fin : "
+                      "intervalle de confiance à 95 %"}, 29 * len(e) + 62)
         if not meta.empty:
             m = meta.iloc[0]
             st.caption(
@@ -1850,8 +2204,9 @@ def annonce_par_defaut():
     a = lire_annonces(
         "SELECT a.id_annonce, a.arrondissement, e.ecart_explique_pct, "
         "e.ecart_inexplique_pct FROM annonces a JOIN ecarts_annonces e USING (id_annonce) "
-        "WHERE a.surface BETWEEN 40 AND 100 AND ABS(e.ecart_inexplique_pct) <= 6 AND "
-        "(SELECT COUNT(*) FROM photos p WHERE p.id_annonce = a.id_annonce) >= 8")
+        "JOIN (SELECT id_annonce FROM photos GROUP BY id_annonce HAVING COUNT(*) >= 8) "
+        "USING (id_annonce) "
+        "WHERE a.surface BETWEEN 40 AND 100 AND ABS(e.ecart_inexplique_pct) <= 6")
     if a.empty:
         return None
     c = a.loc[a.ecart_explique_pct.idxmin()]
@@ -1927,15 +2282,17 @@ def section_explorer_annonce():
                                                "contribution_log": reste,
                                                "groupe": "reste"}])])
             # libellés entiers, sur deux lignes au besoin (ils étaient coupés net)
-            libelles_c = [textwrap.fill(l, 44) for l in lignes.libelle]
-            fig, ax = plt.subplots(figsize=(8.4, 0.31 * len(lignes) + 0.55))
-            y = np.arange(len(lignes))[::-1]
-            ax.barh(y, np.expm1(lignes.contribution_log) * 100, height=0.6,
-                    color=[COULEURS_GROUPE.get(g, GRIS) for g in lignes.groupe])
-            ax.axvline(0, color=GRIS, lw=0.8)
-            ax.set_yticks(y, libelles_c, fontsize=7, linespacing=1.0)
-            ax.set_xlabel("contribution à l'écart (%)")
-            fig.tight_layout(); fig_to_st(fig)
+            graphique({
+                "type": "barres", "anime": False, "libelle": 290, "valeur": 62,
+                "groupes": [{"c": GRIS, "lignes": [
+                    {"nom": l_, "v": float(v_), "txt": pct(v_ / 100, signe=True, d=1),
+                     "c": COULEURS_GROUPE.get(g_, GRIS), "fort": g_ == "reste"}
+                    for l_, v_, g_ in zip(lignes.libelle, np.expm1(lignes.contribution_log) * 100,
+                                          lignes.groupe)]}],
+                "xlabel": "contribution à l'écart entre prix affiché et prix attendu"},
+                # hauteur au plus juste : 26 px par ligne, +9 px quand le libellé
+                # passe sur deux lignes (plus de 47 caractères), + la légende de l'axe
+                26 * len(lignes) + 9 * int((lignes.libelle.str.len() > 47).sum()) + 36)
         with st.expander("Description de l'annonce"):
             st.write(r.description)
         rep = representativite()
@@ -1965,22 +2322,26 @@ def section_bonnes_affaires():
         explique = (a.ecart_pct <= seuil) & ~bon
         g, d = st.columns([1.2, 1])
         with g:
-            fig, ax = plt.subplots(figsize=(6.2, 3.3))
-            ax.scatter(a.prix_attendu[~bon & ~explique] / 1000,
-                       a.prix[~bon & ~explique] / 1000, s=4, alpha=0.3, color=GRIS,
-                       edgecolors="none")
-            ax.scatter(a.prix_attendu[explique] / 1000, a.prix[explique] / 1000, s=7,
-                       alpha=0.8, color="#d99a2b", edgecolors="none",
-                       label="sous le prix attendu, mais expliqué (à rénover, loué…)")
-            ax.scatter(a.prix_attendu[bon] / 1000, a.prix[bon] / 1000, s=9, alpha=0.9,
-                       color="#1baf7a", edgecolors="none",
-                       label=f"candidates ({bon.sum()})")
-            b = np.array([a.prix_attendu.min(), a.prix_attendu.max()]) / 1000
-            ax.plot(b, b, "--", color=GRIS, lw=1)
-            ax.set_xscale("log"); ax.set_yscale("log")
-            ax.set_xlabel("prix attendu (k€)"); ax.set_ylabel("prix affiché (k€)")
-            ax.legend(frameon=False, fontsize=6.5, labelcolor=TEXTE2)
-            fig.tight_layout(); fig_to_st(fig)
+            dom = [float(min(a.prix_attendu.min(), a.prix.min())) * 0.93,
+                   float(max(a.prix_attendu.max(), a.prix.max())) * 1.07]
+            graphique({
+                "type": "nuage", "anime": False, "log": True,
+                "x": [round(float(v_)) for v_ in a.prix_attendu],
+                "plans": [{"y": [round(float(v_)) for v_ in a.prix]}],
+                "cat": [2 if b_ else 1 if e_ else 0 for b_, e_ in zip(bon, explique)],
+                "categories": [
+                    {"nom": "", "c": GRIS, "r": 1.7, "a": 0.4},
+                    {"nom": "sous le prix attendu, mais expliqué (à rénover, loué…)",
+                     "c": "#d99a2b", "r": 2.6, "a": 0.9},
+                    {"nom": f"candidates ({int(bon.sum())})", "c": "#1baf7a", "r": 3.3, "a": 0.95}],
+                "dom": dom,
+                "ticks": [v for v in (50e3, 100e3, 200e3, 500e3, 1e6, 2e6, 5e6, 1e7)
+                          if dom[0] <= v <= dom[1]],
+                "div": 1000, "dec": 0, "unite": "k€", "nx": "prix attendu", "ny": "prix affiché",
+                "xlabel": "prix attendu (k€)", "ylabel": "prix affiché (k€)",
+                "diag": "prix affiché = prix attendu",
+                "infos": [f"Paris {int(ar_)}e · {s_:.0f} m²" for ar_, s_ in zip(a.arrondissement, a.surface)],
+            }, 400)
         with d:
             top = a[bon].nsmallest(10, "ecart_inexplique_pct")
             lignes = "".join(
@@ -2829,7 +3190,7 @@ def section_epreuve():
             dans80 = ((r >= q.residu_p10) & (r <= q.residu_p90)).mean()
         with haut:
             bandeau_recit(
-                "2.2 · Mettre à l'épreuve", "Le modèle à l'épreuve",
+                "2.3 · Mettre à l'épreuve", "Le modèle à l'épreuve",
                 f"{NB_EPREUVE} ventes réelles tirées au hasard parmi celles que le modèle "
                 f"n'a jamais vues : en moyenne, 5 doivent tomber dans la fourchette "
                 f"« 1 sur 2 » et 8 dans « 8 sur 10 ».",
@@ -2857,27 +3218,22 @@ def section_epreuve():
         ecarts = (np.exp(r) - 1) * 100
         b10, b25, b75, b90 = ((np.exp(q[k]) - 1) * 100 for k in
                               ("residu_p10", "residu_p25", "residu_p75", "residu_p90"))
-        fig, ax = plt.subplots(figsize=(13, 2.5))
-        ax.axvspan(b10, b90, color=BLEU, alpha=0.13, lw=0)
-        ax.axvspan(b25, b75, color=BLEU, alpha=0.24, lw=0)
-        ax.hist(ecarts.clip(-62, 82), bins=np.arange(-62, 84, 4), color=GRIS,
-                edgecolor=CARTE, linewidth=0.6)
-        haut_y = ax.get_ylim()[1]
-        ax.set_ylim(0, haut_y * 1.24)                      # la place des deux libellés
-        for x in (np.exp(e.log_prix_m2_obs - e.log_prix_m2_pred) - 1) * 100:
-            ax.plot([min(max(x, -62), 82)] * 2, [0, haut_y * 0.5], color=RECIT_ACCENT, lw=2.2,
-                    solid_capstyle="round")
-        ax.text((b25 + b75) / 2, haut_y * 1.2, "1 vente sur 2", ha="center", va="top",
-                fontsize=8.5, color=TEXTE)
-        ax.text(b90 - 0.8, haut_y * 1.2, "8 sur 10", ha="right", va="top", fontsize=8.5,
-                color=TEXTE2)
-        ax.axvline(0, color=TEXTE2, lw=0.8, ls="--")
-        ax.set_xlim(-62, 82); ax.set_yticks([])
-        ax.set_xlabel(f"prix vendu par rapport au prix estimé (%) · les {milliers(len(p))} "
-                      f"ventes de test · en doré, les {len(e)} ventes du tirage")
-        ax.xaxis.set_major_formatter(plt.FuncFormatter(
-            lambda x, _: f"{x:+.0f} %".replace("-", "−") if x else "0"))
-        fig.tight_layout(); fig_to_st(fig)
+        bords = np.arange(-62, 84, 4)
+        comptes, _ = np.histogram(np.clip(ecarts, -62, 82), bins=bords)
+        tirage = (np.exp(e.log_prix_m2_obs - e.log_prix_m2_pred) - 1) * 100
+        graphique({
+            "type": "histo", "fmt": "pct", "anime": False, "quoi": "ventes de test",
+            "bins": [[int(a_), int(a_) + 4, int(n_)] for a_, n_ in zip(bords[:-1], comptes)],
+            "dom": [-62, 82], "ticks": [-60, -40, -20, 0, 20, 40, 60, 80], "zero": 0,
+            "zones": [{"x0": float(b10), "x1": float(b90), "a": 0.13, "nom": "8 sur 10",
+                       "ancre": "end"},
+                      {"x0": float(b25), "x1": float(b75), "a": 0.2, "nom": "1 vente sur 2",
+                       "fort": True}],
+            "traits": [{"x": float(x_), "c": RECIT_ACCENT, "court": True} for x_ in tirage],
+            "legende": [{"nom": f"les {milliers(len(p))} ventes de test", "c": TEXTE3},
+                        {"nom": f"les {len(e)} ventes du tirage", "c": RECIT_ACCENT,
+                         "forme": "trait"}],
+            "xlabel": "prix vendu par rapport au prix estimé"}, 250)
 
         lignes, n50, n80 = "", 0, 0
         for _, v in e.iterrows():
@@ -3072,7 +3428,7 @@ def _recit_segments():
             f"{milliers(round(g.prix_median_m2.max(), -2))} €/m².",
             pct(m.r2_prix_explique.iloc[0]),
             "des écarts de prix entre communes retrouvés par le seul type de territoire : "
-            "l'environnement suffit à classer les prix.", visuel_segments())
+            "l'environnement suffit à classer les prix.")
 
 
 def _recit_regression():
@@ -3185,41 +3541,28 @@ def section_parts():
             f"le logement lui-même. À surface donnée, l'environnement fait le prix.",
             "part de la dispersion du prix au m² expliquée par chaque bloc · choisir un "
             "ordre, ou les faire défiler")
-        page = page_shapley(r2) if r2 else None
-        if page:
-            iframe_html(page, 312 if MODE_SCENES else 306)
+        if r2:
+            graphique({
+                "type": "shapley",
+                "types": {tb + "s": v for tb, v in r2.items()},
+                "blocs": [
+                    {"k": "A", "nom": "Physique", "court": "Phys.", "c": COULEURS_BLOCS["A"],
+                     "art": "le bien", "Art": "Le bien"},
+                    {"k": "B", "nom": "Localisation", "court": "Loc.", "c": COULEURS_BLOCS["B"],
+                     "art": "la localisation", "Art": "La localisation"},
+                    {"k": "C", "nom": "Socio-économique", "court": "Socio", "c": COULEURS_BLOCS["C"],
+                     "art": "le socio-économique", "Art": "Le socio-économique"}],
+                "reste": {"nom": "Non expliqué", "c": COULEURS_BLOCS["N"]},
+                "redondance": "localisation et socio-économique portent presque la même "
+                              "information, le premier entré la prend.",
+            }, 344)
         else:                              # repli : la seule barre des parts
             st.markdown('<p class="tt-s" style="margin:2px 2px 0">Appartements</p>'
                         + barre_parts(pa_), unsafe_allow_html=True)
         annexe_shapley()
 
 
-PAS_CARTE_M = 2000         # côté des carrés de la carte 3D (m)
-MIN_VENTES_CARTE = 15      # un carré avec moins de ventes n'est pas affiché
 # Palette de la carte : du bleu nuit au jaune (contraste fort sur les deux fonds)
-PALETTE_CARTE = mcolors.LinearSegmentedColormap.from_list(
-    "carte", ["#2c3e8f", "#3d7fc4", "#3fb3a6", "#a8d55a", "#ffd23f", "#ff7a2f"])
-
-
-@st.cache_data(show_spinner="Préparation de la carte…")
-def donnees_carte_3d():
-    """Ventes regroupées par carrés de 800 m : prix médian au m² et nombre."""
-    t = lire_sql("SELECT latitude, longitude, prix_m2, code_departement FROM transactions")
-    if t.empty:
-        return None, None
-    lat0 = 48.8
-    kx, ky = 111_320 * np.cos(np.radians(lat0)), 110_540
-    t["ix"] = np.floor(t.longitude * kx / PAS_CARTE_M).astype(int)
-    t["iy"] = np.floor(t.latitude * ky / PAS_CARTE_M).astype(int)
-    g = (t.groupby(["ix", "iy"])
-          .agg(prix=("prix_m2", "median"), n=("prix_m2", "size")).reset_index())
-    g = g[g.n >= MIN_VENTES_CARTE].copy()
-    g["longitude"] = (g.ix + 0.5) * PAS_CARTE_M / kx
-    g["latitude"] = (g.iy + 0.5) * PAS_CARTE_M / ky
-    dep = (t.assign(d=t.code_departement.astype(str).str.zfill(2))
-            .groupby("d").prix_m2.median().to_dict())
-    return g[["longitude", "latitude", "prix", "n"]], dep
-
 
 def tableau_dvf_annonces():
     """Pourquoi le R² baisse à Paris alors que l'erreur baisse (chiffres validés)."""
@@ -3373,6 +3716,9 @@ CSS_SCENES = "" if not MODE_SCENES else f"""
 .st-key-carte_carte_recit iframe {{
   height:clamp(520px, calc(100vh - 412px), 860px) !important; }}
 .st-key-carte_carte_recit div:has(> iframe) {{ height:auto !important; }}
+.st-key-carte_segments iframe {{
+  height:clamp(560px, calc(100vh - 440px), 800px) !important; }}
+.st-key-carte_segments div:has(> iframe) {{ height:auto !important; }}
 /* rail */
 .st-key-rail {{ position:sticky; top:0; z-index:9990; background:{FOND};
   padding:10px 0 10px; margin-bottom:8px; border-bottom:{TRAIT}px solid {SEPARATEUR}; }}
@@ -3636,20 +3982,6 @@ def visuel_bob():
             '<p class="vz-l" style="margin:8px 0 0">Le modèle de langage ne fixe jamais le prix : '
             'il dialogue et appelle l\'outil. Pas de lien d\'annonce ni de copier-coller de page.'
             '</p>')
-
-
-def visuel_segments():
-    s_ = lire_sql("SELECT c.nom_commune, s.segment_nom, c.prix_median_m2 FROM "
-                  "segments_communes s JOIN communes c USING(code_commune) WHERE "
-                  "c.nom_commune IN ('Paris 20e Arrondissement', 'Saint-Denis')")
-    if len(s_) != 2 or s_.segment_nom.nunique() != 1:
-        return ""
-    p = dict(zip(s_.nom_commune, s_.prix_median_m2))
-    return (f'<p class="vz-l" style="margin-top:8px"><b>Ce qui échappe :</b> Paris 20e '
-            f'({milliers(round(p["Paris 20e Arrondissement"], -2))} €/m²) et Saint-Denis '
-            f'({milliers(round(p["Saint-Denis"], -2))} €/m²) tombent dans le même type, '
-            f'« {s_.segment_nom.iloc[0]} ». L\'adresse parisienne elle-même n\'est dans aucune '
-            f'variable.</p>')
 
 
 def annexe_regles():
@@ -3918,7 +4250,7 @@ def intro_onglet(n, titre, texte, visuel=""):
     bouton = "" if MODE_SCENES else BOUTON_PLEIN_ECRAN_ONGLET
     titre = titre.replace("'", "’")
     st.markdown(f'<div class="io"><div style="flex:1;min-width:0"><p class="io-e">Étape {n} '
-                f'sur 4</p><p class="io-t">{titre}</p><p class="io-d">{texte}</p>{visuel}</div>'
+                f'sur {NB_ETAPES}</p><p class="io-t">{titre}</p><p class="io-d">{texte}</p>{visuel}</div>'
                 f'{bouton}</div>', unsafe_allow_html=True)
 
 
@@ -3973,7 +4305,7 @@ def conclusion(n):
         conclusion_onglet(2, "Un prix, une fourchette tenue et une explication en euros. Mais à "
                           "même surface et même adresse, deux appartements peuvent différer de "
                           "20 % : étage, état, DPE. C'est ce que DVF ne voit pas.",
-                          "Ce que DVF ne voit pas")
+                          "Et après ?" if EN_LIGNE else "Ce que DVF ne voit pas")
     elif n == 3:
         conclusion_onglet(3, "Le texte et les photos ajoutent peu en R² (0,595 → 0,621) : ils "
                           "recoupent surtout la localisation. Mais ils disent <b>pourquoi</b> un "
@@ -4033,6 +4365,32 @@ def onglet_bob():
     fin_projet()
 
 
+def onglet_suite_en_ligne():
+    """Version en ligne : l'extension annonces et Bob résumées, puis la conclusion."""
+    intro_onglet(3, "Ce que DVF ne voit pas, et après ?",
+                 "DVF ignore l'étage, le DPE, l'état et la luminosité. Le projet complet "
+                 "analyse aussi <b>4 633 annonces SeLoger de Paris</b> (texte et 40 608 "
+                 "photos, réseaux de neurones) et propose <b>Bob</b>, un assistant "
+                 "conversationnel de pricing. Ces parties tournent en local seulement : les "
+                 "annonces et leurs photos ne sont pas republiables.")
+    with carte("suite_annonces"):
+        st.markdown(
+            '<p class="grp">Ce que montrent les annonces (version locale)</p>'
+            '<div class="pj-grille" style="grid-template-columns:repeat(3,1fr)">'
+            + "".join(f'<div class="pj-et"><p class="pj-u">{t}</p>'
+                      f'<p class="rc-rc" style="margin:2px 0 4px !important">{c}</p>'
+                      f'<p class="pj-ud">{d}</p></div>' for t, c, d in [
+                ("Texte et photos", "0,595 → 0,621",
+                 "R² du prix au m² à Paris : ils recoupent surtout la localisation."),
+                ("Ce qu'ils expliquent", "−7,5 %",
+                 "pour un bien « à rénover » ; +3,7 % pour un bien refait à neuf."),
+                ("Bob", "0,003 $",
+                 "par estimation : l'assistant pose les questions et appelle le modèle, "
+                 "sans calculer de prix lui-même."),
+            ]) + "</div>", unsafe_allow_html=True)
+    fin_projet()
+
+
 def fin_projet(partie=None):
     """Conclusion du projet. partie 1 : enseignements et impacts ; partie 2 : limites,
     risques et suites ; None : les deux à la suite (affichage en onglets)."""
@@ -4047,10 +4405,7 @@ def fin_projet(partie=None):
          "mérite ; Shapley moyenne sur tous les ordres et les partage à égalité."),
         ("Un R² se lit avec la dispersion du marché",
          "À Paris le R² baisse (<b>0,62</b> contre 0,89) alors que l'erreur baisse aussi "
-         "(<b>0,144</b> contre 0,189) : il reste moins à expliquer."),
-        ("Des informations lisibles battent des vecteurs bruts",
-         "Une trentaine d'informations nommées donnent un R² de <b>0,645</b>, contre "
-         "<b>0,621</b> pour les vecteurs CamemBERT et ResNet, et elles s'expliquent."),
+         "(<b>0,144</b> contre 0,189) : il reste moins à expliquer.")
     ]
     impacts = [
         ("Banque", "Ciblage", "Surveiller tout le portefeuille de garanties et n'envoyer en "
@@ -4082,7 +4437,7 @@ def fin_projet(partie=None):
                 pct(parts["B"] + parts["C"]),
                 "des écarts de prix au m² s'expliquent par l'environnement. Le reste du projet "
                 "dit comment le mesurer honnêtement, et ce qu'on peut en faire.")
-            st.markdown('<p class="grp">Quatre enseignements</p><div class="gb-liste">' + "".join(
+            st.markdown('<p class="grp">Trois enseignements</p><div class="gb-liste">' + "".join(
                 f'<div class="gb-e"><div class="gb-n">{i}</div><div><p class="gb-t">{t}</p>'
                 f'<p class="gb-d">{d}</p></div></div>' for i, (t, d) in enumerate(lecons, 1))
                 + "</div>", unsafe_allow_html=True)
@@ -4098,12 +4453,7 @@ def fin_projet(partie=None):
                 st.markdown('<div class="tt"><div style="flex:1"><p class="rc-e">Et après ?</p>'
                             '<p class="rc-t">Limites, risques et suites</p></div></div>',
                             unsafe_allow_html=True)
-            g0, d0 = st.columns([1, 1], gap="medium")
-            g0.markdown('<p class="grp">Du risque de taux à l\'immobilier</p>' + visuel_metier()
-                        + '<p class="pj-ud" style="margin-top:8px">Valoriser un actif sans prix '
-                        'coté, puis attribuer cette valeur : le même problème que mon métier, '
-                        'avec d\'autres facteurs.</p>', unsafe_allow_html=True)
-            d0.markdown('<p class="grp">Risques et traitements</p><table class="vz-t">'
+            st.markdown('<p class="grp">Risques et traitements</p><table class="vz-t">'
                         '<tr><th>Risque</th><th>Traitement</th></tr>' + "".join(
                             f"<tr><td style='white-space:normal'>{a}</td><td>{b}</td></tr>"
                             for a, b in risques) + "</table>", unsafe_allow_html=True)
@@ -4183,7 +4533,8 @@ SCENES = [
     (1, "1.5", "Détailler", section_importance),
     (1, "1.6", "Segmenter", _s(section_clustering, lambda: conclusion(1))),
     (2, "2.1", "Estimer", section_pricer),
-    (2, "2.2", "Mettre à l'épreuve", _s(section_epreuve, lambda: conclusion(2))),
+    (2, "2.2", "Situer", section_situer),
+    (2, "2.3", "Mettre à l'épreuve", _s(section_epreuve, lambda: conclusion(2))),
     (3, "3", "Les annonces", lambda: intro(3)),
     (3, "3.1", "Collecter", section_collecte_annonces),
     (3, "3.2", "Mesurer", section_decomposition_annonces),
@@ -4266,10 +4617,34 @@ def page_scenes():
 
 
 # ---------------------------------------------------------------------------
+# Téléphone : les grilles à plusieurs colonnes passent en une colonne, les boutons
+# plein écran et le mode présentation (inutiles au doigt) disparaissent.
+CSS_MOBILE = """<style>
+@media (max-width: 700px) {
+  .rc, .cc, .en, .bl, .vz-flux, .pj-grille,
+  [class*="st-key-carte_"] [style*="grid-template-columns"] {
+    grid-template-columns: 1fr !important; }
+  .rc { gap: 12px !important; padding: 12px !important; }
+  .io { flex-direction: column; padding: 14px !important; }
+  .io-t { font-size: 19px !important; }
+  .fs-btn, .st-key-mode_presentation { display: none !important; }
+  .vz-ligne > * { flex: 1 1 100% !important; min-width: 0 !important; }
+  .qp { margin-bottom: 8px; }
+  .ep, .vz-t { display: block; overflow-x: auto; }
+  .ep td, .ep th { white-space: nowrap; }
+  [role="tablist"] { max-width: 100% !important; }
+  [data-testid="stTab"] p { font-size: 13px !important; }
+  .block-container, [data-testid="stMainBlockContainer"] {
+    padding-left: 12px !important; padding-right: 12px !important; }
+}
+</style>"""
+
+
 st.set_page_config(page_title="L'anatomie du prix immobilier — IDF", layout="wide",
                    initial_sidebar_state="collapsed")
 with st.container(key="styles"):
-    st.markdown(CSS + CSS_RECIT + CSS_VISUELS + CSS_SCENES, unsafe_allow_html=True)
+    st.markdown(CSS + CSS_RECIT + CSS_VISUELS + CSS_SCENES + CSS_MOBILE,
+                unsafe_allow_html=True)
 if MODE_SCENES:
     activer_plein_ecran()
     page_scenes()
@@ -4277,14 +4652,25 @@ else:
     entete()
     question_projet()
     activer_plein_ecran()
-    (o_marche, o_pricing, o_annonces, o_bob) = st.tabs(
-        ["1 · Le marché · DVF", "2 · Estimer un bien · DVF",
-         "3 · Ce que DVF ne voit pas · annonces", "4 · Bob · et après ?"])
-    with o_marche:
-        onglet_marche()
-    with o_pricing:
-        onglet_estimer()
-    with o_annonces:
-        onglet_annonces_recit()
-    with o_bob:
-        onglet_bob()
+    if EN_LIGNE:
+        (o_marche, o_pricing, o_suite) = st.tabs(
+            ["1 · Le marché · DVF", "2 · Estimer un bien · DVF", "3 · Et après ?"])
+        with o_marche:
+            onglet_marche()
+        with o_pricing:
+            onglet_estimer()
+        with o_suite:
+            onglet_suite_en_ligne()
+    else:
+        (o_marche, o_pricing, o_annonces, o_bob) = st.tabs(
+            ["1 · Le marché · DVF", "2 · Estimer un bien · DVF",
+             "3 · Ce que DVF ne voit pas · annonces", "4 · Bob · et après ?"])
+        with o_marche:
+            onglet_marche()
+        with o_pricing:
+            onglet_estimer()
+        with o_annonces:
+            onglet_annonces_recit()
+        with o_bob:
+            onglet_bob()
+css_hauteurs_mobile()
