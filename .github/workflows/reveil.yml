@@ -1,0 +1,19 @@
+# Ouvre l'appli toutes les 6 h pour qu'elle ne se mette jamais en veille.
+# À configurer une fois : Settings > Secrets and variables > Actions > Variables,
+# variable APP_URL = l'adresse de l'appli (https://....streamlit.app).
+name: Garder l'appli éveillée
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+jobs:
+  reveil:
+    runs-on: ubuntu-latest
+    if: ${{ vars.APP_URL != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install playwright && python -m playwright install --with-deps chromium
+      - run: python scripts/reveil.py "${{ vars.APP_URL }}"
