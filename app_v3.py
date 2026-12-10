@@ -2839,7 +2839,7 @@ def zone_conversation(pricer):
                     st.rerun(scope="fragment")
                 except Exception:
                     st.rerun()
-        fil = st.container(height=520, border=False)
+        fil = st.container(height=420, border=False)
         if EN_LIGNE:
             fil.info(
                 "**Bob n'est pas opérationnel dans la version en ligne** : il converse "
@@ -3023,12 +3023,20 @@ def onglet_assistant():
         st.warning(f"Pricer entraîné avec scikit-learn {pricer.get('sklearn')}, version "
                    f"installée {sklearn.__version__} — relance "
                    "python annonces/sauver_pricer_annonces.py.")
+    # Bob et la fiche côte à côte, de même hauteur ; l'estimation dessous, en largeur
+    st.markdown("""<style>
+    [data-testid="stHorizontalBlock"]:has(.st-key-carte_bob_fiche) > [data-testid="stColumn"]
+      > [data-testid="stVerticalBlock"] { height:100%; }
+    [data-testid="stHorizontalBlock"]:has(.st-key-carte_bob_fiche) > [data-testid="stColumn"]
+      > [data-testid="stVerticalBlock"] > [data-testid="stLayoutWrapper"],
+    .st-key-carte_bob_conversation, .st-key-carte_bob_fiche { flex:1 1 auto; height:100%; }
+    </style>""", unsafe_allow_html=True)
     gauche, droite = st.columns([1.25, 1], gap="medium")
     with gauche:
         zone_conversation(pricer)          # AVANT la fiche : l'agent peut la remplir
     with droite:
         fiche = zone_fiche(pricer)
-        zone_estimation(fiche, pricer)
+    zone_estimation(fiche, pricer)
 
 
 # ---------------------------------------------------------------------------
