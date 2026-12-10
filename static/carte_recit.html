@@ -145,7 +145,11 @@ body.relief .dep, body.relief .eau { opacity:0; }
   #nom { font-size:18px; margin-top:8px; } #compte { font-size:32px; } #chiffre { margin-top:6px; }
   #voile { background:linear-gradient(180deg, rgba(var(--voile),.96) 0, rgba(var(--voile),.85) 34%,
     rgba(var(--voile),0) 46%), linear-gradient(0deg, rgba(var(--voile),.92) 0, rgba(var(--voile),0) 130px); }
-  #frise { left:10px; right:10px; gap:8px; } #legende { display:none; } }
+  #frise { left:10px; right:10px; gap:8px; } #legende { display:none; }
+  #cases { gap:4px; } .c .h .x { font-size:9px; }
+  .c .l { font-size:0; height:auto; } .c .l b { font-size:11px; margin:0; }
+  body.relief #texte { display:none; } body.relief #nom { margin-top:4px; }
+  #classement .dp { font-size:11.5px; margin-top:2px; } #rapport { font-size:11.5px; margin-top:4px; } }
 @media (prefers-reduced-motion:reduce) { * { animation:none !important; transition:none !important; } }
 </style>
 </head>
@@ -311,11 +315,14 @@ zone.addEventListener("mousemove", e => {
   if (sx !== null && Math.hypot(e.clientX - sx, e.clientY - sy) > 2) figer();
   sx = e.clientX; sy = e.clientY;
 });
+// Écran tactile : la carte ne capte jamais le doigt, pour que la page défile
+const TACTILE = matchMedia("(pointer: coarse)").matches;
 const FIGE = {dragPan: false, dragRotate: false, scrollZoom: false, doubleClickZoom: false,
               touchZoom: false, touchRotate: false, keyboard: false};
 
 const carte = new deck.DeckGL({
   container: "carte", views: vues(), initialViewState: VUE_PLAT, controller: FIGE,
+  touchAction: "pan-y",
   layers: couches(), effects: [eclairage],
   getTooltip: ({object}) => object && Array.isArray(object) && k === FIN ? {
     html: `<div style="font-weight:600;margin-bottom:2px">${COMMUNES[object[8]] || ""}</div>` +
@@ -398,7 +405,7 @@ function tourner() {
 function camera(relief) {
   arreterRotation();
   if (relief) {
-    carte.setProps({controller: true,
+    carte.setProps({controller: TACTILE ? FIGE : true,
       initialViewState: {...VUE_RELIEF, transitionDuration: 2200,
                          transitionInterpolator: new deck.FlyToInterpolator()}});
     // puis le travelling, jusqu'au premier geste de la souris
@@ -533,6 +540,14 @@ window.addEventListener("resize", () => {
     carte.setProps({views: vues(), initialViewState: k === FIN ? {...VUE_RELIEF} : {...VUE_PLAT}});
   }, 150);
 });
+// Filet de sécurité (Safari iOS) : un iframe affiché après avoir été caché
+// ne reçoit pas toujours « resize » ; on surveille aussi la taille réelle.
+(() => { let dim = innerWidth + "x" + innerHeight;
+  if (window.ResizeObserver) new ResizeObserver(() => {
+    const d = innerWidth + "x" + innerHeight;
+    if (d !== dim) { dim = d; window.dispatchEvent(new Event("resize")); }
+  }).observe(document.documentElement); })();
+
 aller(1);
 </script>
 </body>

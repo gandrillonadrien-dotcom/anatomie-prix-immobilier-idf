@@ -47,12 +47,21 @@ from variables import (preparer, shapley_blocs, SOUS_ENSEMBLES,     # noqa: E402
                        TYPES, LIBELLES_BLOCS)
 
 DB_PATH = Path(__file__).parent / "data" / "dvf.db"
-# Version en ligne (Streamlit Community Cloud) : partie DVF seulement. Les annonces
-# SeLoger et Bob restent en local (données non republiables). Le mode s'active tout
-# seul quand la base des annonces est absente, ou avec APP_MODE=dvf.
+# Sur GitHub, la base est envoyée compressée (dvf.db.gz, < 25 Mo pour l'envoi par le
+# site) : on la décompresse au premier lancement si dvf.db manque.
+if not DB_PATH.exists() and DB_PATH.with_suffix(".db.gz").exists():
+    import gzip, shutil
+    with gzip.open(DB_PATH.with_suffix(".db.gz"), "rb") as _src, \
+            open(DB_PATH.with_suffix(".tmp"), "wb") as _dst:
+        shutil.copyfileobj(_src, _dst)
+    DB_PATH.with_suffix(".tmp").replace(DB_PATH)
+# Version en ligne (Streamlit Community Cloud) : les annonces n'y sont présentes que
+# sous forme de résultats agrégés (data/resultats_annonces.db : pas d'URL, de texte, de
+# photo ni de position) ; l'explorateur d'annonces et Bob restent en local. Le mode
+# s'active tout seul quand la base complète des annonces est absente.
 EN_LIGNE = (os.environ.get("APP_MODE", "").lower() == "dvf"
             or not (Path(__file__).parent / "data" / "annonces" / "annonces.db").exists())
-NB_ETAPES = 3 if EN_LIGNE else 4
+NB_ETAPES = 4
 MSG_BASE_ABSENTE = ("Base absente ou incomplète — lance :  "
                     "python pipeline/charger_dvf.py  puis  "
                     "python pipeline/enrichir.py")
@@ -622,7 +631,7 @@ def css_hauteurs_mobile():
     if HAUTEURS_MOBILE:
         st.markdown("<style>@media (max-width: 700px) {" + "".join(
             f".st-key-{c} iframe, .st-key-{c} [data-testid='stElementContainer'] "
-            f"{{ height:{h}px !important; }}" for c, h in HAUTEURS_MOBILE)
+            f"{{ height:{h}px !important; flex:0 0 {h}px !important; }}" for c, h in HAUTEURS_MOBILE)
             + "}</style>", unsafe_allow_html=True)
 
 
@@ -665,9 +674,17 @@ def graphique(spec, hauteur, fond=None):
         st.info("Graphique indisponible : il manque static/graphique.html.")
         return
     # sur téléphone, les graphiques à deux colonnes s'empilent : plus de hauteur
-    empile = spec.get("type") in ("shapley", "compose")
-    iframe_html(page, round(hauteur * ECHELLE_WIDGETS),
-                mobile=round(hauteur * 1.9) if empile else None)
+    empile = spec.get("type") in ("shapley", "compose") or spec.get("cote")
+    mobile = round(hauteur * 1.9) if empile else None
+    if spec.get("type") == "colonnes":
+        mobile = hauteur + 70          # libellés inclinés sous les colonnes
+    if spec.get("type") == "barres":
+        # une colonne et pas de défilement interne : toutes les lignes doivent tenir
+        mobile = max(hauteur, max(
+            150 + sum(36 * len(g["lignes"]) + (34 if g.get("titre") else 0)
+                      for g in v_["groupes"])
+            for v_ in (spec.get("vues") or [spec])))
+    iframe_html(page, round(hauteur * ECHELLE_WIDGETS), mobile=mobile)
 
 
 def _hex(c):
@@ -1526,7 +1543,7 @@ def section_situer(code=None):
         if page is None:
             st.info(MSG_SEGMENTS_ABSENTS + "  (et static/communes_idf.geojson)")
             return
-        iframe_html(page, 640 if MODE_SCENES else 600, mobile=900)
+        iframe_html(page, 640 if MODE_SCENES else 600, mobile=1080)
 
 
 def section_clustering(surbrillance_code=None):
@@ -1540,7 +1557,7 @@ def section_clustering(surbrillance_code=None):
             st.info(MSG_SEGMENTS_ABSENTS + "  (et static/communes_idf.geojson)")
             return
         iframe_html(page, 500 if surbrillance_code else 640 if MODE_SCENES else 600,
-                    mobile=860)
+                    mobile=1040)
 
 
 # ---------------------------------------------------------------------------
@@ -1804,6 +1821,8 @@ def lecture_recouvrement(v, contrib, surface, prix):
 # ---------------------------------------------------------------------------
 # Base séparée de dvf.db (charger_dvf.py purge dvf.db à chaque reconstruction).
 DB_ANNONCES = Path(__file__).parent / "data" / "annonces" / "annonces.db"
+if not DB_ANNONCES.exists():
+    DB_ANNONCES = Path(__file__).parent / "data" / "resultats_annonces.db"
 MSG_ANNONCES_ABSENTES = ("Base annonces absente — lance :  "
                          "python annonces/charger_annonces.py  puis  "
                          "localiser_annonces.py  et  enrichir_annonces.py")
@@ -1981,7 +2000,7 @@ GALERIE_HTML = """
 @st.cache_data(show_spinner=False, max_entries=30)
 def sources_photos(id_annonce):
     """Photos d'une annonce pour la galerie : la copie locale si elle existe (photos
-    réduites de telecharger_photos.py, hors Drive), sinon le lien SeLoger.
+    réduites de telecharger_photos.py, hors Drive), sinon le lien de l'annonce.
 
     Les liens des annonces finissent par expirer et demandent Internet : avec les
     copies locales, l'explorateur marche hors ligne le jour de la soutenance.
@@ -2340,9 +2359,20 @@ def section_bonnes_affaires():
                 "div": 1000, "dec": 0, "unite": "k€", "nx": "prix attendu", "ny": "prix affiché",
                 "xlabel": "prix attendu (k€)", "ylabel": "prix affiché (k€)",
                 "diag": "prix affiché = prix attendu",
-                "infos": [f"Paris {int(ar_)}e · {s_:.0f} m²" for ar_, s_ in zip(a.arrondissement, a.surface)],
+                **({} if EN_LIGNE else {"infos": [
+                    f"Paris {int(ar_)}e · {s_:.0f} m²"
+                    for ar_, s_ in zip(a.arrondissement, a.surface)]}),
             }, 400)
         with d:
+          if EN_LIGNE:
+            # version publique : la répartition des candidates, pas les annonces
+            par_arr = a[bon].arrondissement.value_counts().head(8)
+            graphique({"type": "barres", "libelle": 150, "valeur": 40,
+                       "entete": "Où sont les candidates ? <span>— arrondissements</span>",
+                       "groupes": [{"c": "#1baf7a", "lignes": [
+                           {"nom": f"Paris {NOMS_ARR.get(int(k), k)}", "v": int(v_),
+                            "txt": str(int(v_))} for k, v_ in par_arr.items()]}]}, 400)
+          else:
             top = a[bon].nsmallest(10, "ecart_inexplique_pct")
             lignes = "".join(
                 f'<tr><td style="padding:3px 6px 3px 0">{NOMS_ARR.get(int(t.arrondissement), t.arrondissement)}</td>'
@@ -2611,7 +2641,7 @@ OUTIL_FICHE = {
     "description": (
         "Enregistre dans la fiche du bien les informations données par "
         "l'utilisateur, puis renvoie l'estimation recalculée par le modèle de "
-        "prix (gradient boosting entraîné sur 4 633 annonces SeLoger de Paris). "
+        "prix (gradient boosting entraîné sur 4 633 annonces immobilières de Paris). "
         "N'envoyer que les champs nouveaux ou corrigés. À appeler dès que "
         "l'utilisateur donne une information."),
     "input_schema": {
@@ -3459,9 +3489,8 @@ RECIT = {
     "clustering": _recit_segments,
     "pricer": _recit_pricer,
     "ann_collecte": ("3.1 · Collecter",
-                     "<b>Comment ?</b> SeLoger ne publie jamais l'adresse : on la "
-                     "reconstitue (GPS, rue citée dans le texte, quartier), sans contourner "
-                     "les protections anti-robots.",
+                     "<b>Comment ?</b> Une annonce ne donne jamais l'adresse : on la "
+                     "reconstitue (GPS, rue citée dans le texte, quartier).",
                      "68 %",
                      "des annonces placées à la rue près ou mieux (GPS 38 %, rue citée 30 %) ; "
                      "écart médian de 180 m au GPS."),
@@ -3496,6 +3525,8 @@ RECIT = {
                      "244",
                      "annonces à plus de 20 % sous leur prix attendu, sans explication."),
 }
+if EN_LIGNE:       # l'explorateur (3.5) reste en local : la détection devient 3.5
+    RECIT["ann_affaires"] = ("3.5 · Détecter",) + RECIT["ann_affaires"][1:]
 
 
 def page_shapley(r2):
@@ -3960,8 +3991,8 @@ def visuel_juridique():
                "les moteurs de recherche (loi ESSOC)",
                "Analyses agrégées, application locale non indexée, aucune donnée nominative"),
               ("Annonces", "Droit du producteur de base de données (CPI L.341-1) et RGPD",
-               "Collecte limitée, académique, validée par l'école ; sans contournement des "
-               "protections ; contacts supprimés ; aucune rediffusion"),
+               "Usage académique ; contacts supprimés ; seuls des résultats agrégés sont "
+               "publiés, sans annonce, photo ni adresse"),
               ("Modèle", "AI Act : la solvabilité d'une personne est « à haut risque » ; "
                "valoriser un bien ne l'est pas",
                "Usage limité à la valorisation, pas à une décision de crédit")]
@@ -4281,8 +4312,8 @@ def intro(n):
                      "mesurée sur des ventes réelles, et la part de chaque bloc en euros.")
     elif n == 3:
         intro_onglet(3, "Ce que DVF ne voit pas",
-                     "DVF ignore l'étage, le DPE, l'état et la luminosité. Les annonces SeLoger "
-                     "de Paris les donnent : <b>le texte et les photos expliquent-ils une part "
+                     "DVF ignore l'étage, le DPE, l'état et la luminosité. Les annonces "
+                     "immobilières de Paris les donnent : <b>le texte et les photos expliquent-ils une part "
                      "du prix que l'emplacement n'explique pas ?</b> Prix affichés, pas prix "
                      "de vente.",
                      '<p class="io-d" style="margin-top:14px"><b>Le cadre</b> dans lequel '
@@ -4305,12 +4336,12 @@ def conclusion(n):
         conclusion_onglet(2, "Un prix, une fourchette tenue et une explication en euros. Mais à "
                           "même surface et même adresse, deux appartements peuvent différer de "
                           "20 % : étage, état, DPE. C'est ce que DVF ne voit pas.",
-                          "Et après ?" if EN_LIGNE else "Ce que DVF ne voit pas")
+                          "Ce que DVF ne voit pas")
     elif n == 3:
         conclusion_onglet(3, "Le texte et les photos ajoutent peu en R² (0,595 → 0,621) : ils "
                           "recoupent surtout la localisation. Mais ils disent <b>pourquoi</b> un "
                           "bien vaut plus ou moins : à rénover −7,5 %, refait à neuf +3,7 %.",
-                          "Bob")
+                          "Et après ?" if EN_LIGNE else "Bob")
 
 
 def chiffres_annonces():
@@ -4323,7 +4354,7 @@ def chiffres_annonces():
     c1.metric("Annonces retenues", milliers(int(a.n.iloc[0])))
     c2.metric("Photos analysées", milliers(int(p.n.iloc[0])) if not p.empty else "—")
     c3.metric("Arrondissements", int(a.arr.iloc[0]))
-    c4.metric("Source", "SeLoger · oct. 2026")
+    c4.metric("Relevé", "octobre 2026")
 
 
 # ------------------------------------------------------------------ les 4 onglets
@@ -4354,7 +4385,8 @@ def onglet_annonces_recit():
     section_decomposition_annonces()
     section_effets_annonces()
     section_modeles_annonces()
-    section_explorer_annonce()
+    if not EN_LIGNE:                 # une annonce réelle : texte et photos, en local
+        section_explorer_annonce()
     section_bonnes_affaires()
     conclusion(3)
 
@@ -4366,28 +4398,13 @@ def onglet_bob():
 
 
 def onglet_suite_en_ligne():
-    """Version en ligne : l'extension annonces et Bob résumées, puis la conclusion."""
-    intro_onglet(3, "Ce que DVF ne voit pas, et après ?",
-                 "DVF ignore l'étage, le DPE, l'état et la luminosité. Le projet complet "
-                 "analyse aussi <b>4 633 annonces SeLoger de Paris</b> (texte et 40 608 "
-                 "photos, réseaux de neurones) et propose <b>Bob</b>, un assistant "
-                 "conversationnel de pricing. Ces parties tournent en local seulement : les "
-                 "annonces et leurs photos ne sont pas republiables.")
-    with carte("suite_annonces"):
-        st.markdown(
-            '<p class="grp">Ce que montrent les annonces (version locale)</p>'
-            '<div class="pj-grille" style="grid-template-columns:repeat(3,1fr)">'
-            + "".join(f'<div class="pj-et"><p class="pj-u">{t}</p>'
-                      f'<p class="rc-rc" style="margin:2px 0 4px !important">{c}</p>'
-                      f'<p class="pj-ud">{d}</p></div>' for t, c, d in [
-                ("Texte et photos", "0,595 → 0,621",
-                 "R² du prix au m² à Paris : ils recoupent surtout la localisation."),
-                ("Ce qu'ils expliquent", "−7,5 %",
-                 "pour un bien « à rénover » ; +3,7 % pour un bien refait à neuf."),
-                ("Bob", "0,003 $",
-                 "par estimation : l'assistant pose les questions et appelle le modèle, "
-                 "sans calculer de prix lui-même."),
-            ]) + "</div>", unsafe_allow_html=True)
+    """Version en ligne de l'onglet 4 : Bob présenté (il tourne en local, avec une clé
+    API), puis la conclusion du projet."""
+    intro_onglet(4, "Bob, l'assistant de pricing, et après ?",
+                 "Un agent conversationnel (API Claude) pose les questions, remplit la fiche "
+                 "et appelle le modèle des annonces : il ne calcule aucun prix lui-même. "
+                 "Environ 0,003 $ par estimation. Il tourne dans la version locale du "
+                 "projet, qui demande une clé API.", visuel_bob())
     fin_projet()
 
 
@@ -4631,11 +4648,18 @@ CSS_MOBILE = """<style>
   .vz-ligne > * { flex: 1 1 100% !important; min-width: 0 !important; }
   .qp { margin-bottom: 8px; }
   .ep, .vz-t { display: block; overflow-x: auto; }
-  .ep td, .ep th { white-space: nowrap; }
+  .ep { font-size: 11.5px !important; }
+  .ep td, .ep th { padding: 6px 4px !important; }
+  .ep td:nth-child(2), .ep th:nth-child(2) { display: none; }
+  .ep td:nth-child(3), .ep td:nth-child(4) { white-space: nowrap; }
   [role="tablist"] { max-width: 100% !important; }
   [data-testid="stTab"] p { font-size: 13px !important; }
   .block-container, [data-testid="stMainBlockContainer"] {
     padding-left: 12px !important; padding-right: 12px !important; }
+}
+/* écran tactile : la petite carte du bien devient une image, la page défile dessus */
+@media (pointer: coarse) {
+  [data-testid="stDeckGlJsonChart"] { pointer-events: none; }
 }
 </style>"""
 
@@ -4653,12 +4677,15 @@ else:
     question_projet()
     activer_plein_ecran()
     if EN_LIGNE:
-        (o_marche, o_pricing, o_suite) = st.tabs(
-            ["1 · Le marché · DVF", "2 · Estimer un bien · DVF", "3 · Et après ?"])
+        (o_marche, o_pricing, o_annonces, o_suite) = st.tabs(
+            ["1 · Le marché · DVF", "2 · Estimer un bien · DVF",
+             "3 · Ce que DVF ne voit pas · annonces", "4 · Bob · et après ?"])
         with o_marche:
             onglet_marche()
         with o_pricing:
             onglet_estimer()
+        with o_annonces:
+            onglet_annonces_recit()
         with o_suite:
             onglet_suite_en_ligne()
     else:

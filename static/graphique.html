@@ -182,7 +182,16 @@ svg text { font-variant-numeric:tabular-nums; }
 @media (prefers-reduced-motion:reduce) { * { animation:none !important; transition:none !important; } }
 @media (max-width:600px) {
   .sh, .compo, .dc-c { grid-template-columns:minmax(0, 1fr) !important; gap:22px; }
-  .parts-l { grid-template-columns:minmax(0, 1fr) !important; } }
+  .parts-l { grid-template-columns:minmax(0, 1fr) !important; }
+  #g.cote { flex-direction:column; gap:10px; }
+  #g.cote #tete { width:auto; }
+  #g.cote .chiffres { flex-direction:row; gap:24px; }
+  #g.cote .chiffre b { font-size:34px; }
+  #g.cote .titre-plan { min-height:0; }
+  /* barres : une colonne, pas de défilement interne (le doigt fait défiler la page) */
+  .cols { grid-template-columns:minmax(0, 1fr) !important; gap:20px; }
+  #zone { overflow:hidden !important; }
+  .bl .n { font-size:11.5px; } }
 </style>
 </head>
 <body>
@@ -289,6 +298,9 @@ function courbes(S) {
   };
 }
 
+// Téléphone : les libellés des barres ne prennent pas plus de 45 % de la largeur
+const etroit = v => innerWidth > 0 && innerWidth < 600 ? Math.min(v, Math.round(innerWidth * 0.45)) : v;
+
 // ═══ Nuage de points (canvas) : un ou plusieurs plans, les points glissent ════
 function nuage(S) {
   const plans = S.plans, n = S.x.length;
@@ -391,6 +403,23 @@ function nuage(S) {
   aller(k, true);
 }
 
+// Téléphone : l'iframe des barres prend la hauteur de son contenu (pas de
+// défilement interne, pas de vide sous la liste quand on change de vue)
+function caler() {
+  if (!innerWidth || innerWidth >= 600) return;   // iframe caché (onglet inactif) ou grand écran
+  try {
+    const c = zone.querySelector(".cols"), f = window.frameElement;
+    if (!c || !f) return;
+    const bas = Math.max(...[...c.children].map(d => d.getBoundingClientRect().bottom));
+    const besoin = Math.ceil(bas + 16);
+    if (!isFinite(besoin) || Math.abs(besoin - innerHeight) < 4) return;
+    [f, f.closest('[data-testid="stElementContainer"]')].forEach(e => {
+      if (!e) return;
+      e.style.setProperty("height", besoin + "px", "important");
+      e.style.setProperty("flex", "0 0 " + besoin + "px", "important"); });
+  } catch (e) {}
+}
+
 // ═══ Barres horizontales (classements, effets, contributions) ════════════════
 function barres(S, cible) {
   if (S.vues) {             // plusieurs vues du même jeu de données, au choix
@@ -411,14 +440,19 @@ function barres(S, cible) {
     S.groupes.map((g, gi) => { [lo, hi] = S.par_groupe ? bornes(g.lignes) : communes; return `<div>${g.titre ? `<p class="grp-t"><i style="background:${g.c}"></i>${g.titre}</p>` : ""}` +
       g.lignes.map((l, i) => {
         const a = pos(Math.min(0, l.v)), w = Math.abs(pos(l.v) - pos(0));
-        return `<div class="bl${l.doux ? " doux" : ""}${l.fort ? " fort" : ""}" data-g="${gi}" data-i="${i}" style="grid-template-columns:${S.libelle || 200}px minmax(0, 1fr) ${S.valeur || 62}px">` +
+        return `<div class="bl${l.doux ? " doux" : ""}${l.fort ? " fort" : ""}" data-g="${gi}" data-i="${i}" style="grid-template-columns:${etroit(S.libelle || 200)}px minmax(0, 1fr) ${S.valeur || 62}px">` +
           `<span class="n">${l.rang ? `<b class="rg">${l.rang}</b>` : ""}${l.nom}</span><span class="p">${lo < 0 ? `<span class="z" style="left:${pos(0)}%"></span>` : ""}` +
           `<i data-l="${a}" data-w="${w}" style="left:${pos(0)}%;background:${l.c || g.c}"></i>` +
           (l.fantome ? `<s style="left:${pos(l.v)}%;width:${pos(l.fantome) - pos(l.v)}%"></s>` : "") +
           (l.lo !== undefined ? `<u style="left:${pos(l.lo)}%;width:${pos(l.hi) - pos(l.lo)}%"></u>` : "") +
           `</span><span class="v">${l.txt}${l.txt2 ? `<small>${l.txt2}</small>` : ""}</span></div>`; }).join("") +
       (S.xlabel ? `<p class="pied-axe">${S.xlabel}</p>` : "") + `</div>`; }).join("") + `</div>`;
-  if (cible === zone) zone.style.overflow = "hidden auto";
+  if (cible === zone) {
+    zone.style.overflow = "hidden auto"; requestAnimationFrame(caler);
+    // dessiné caché (onglet inactif) : on redessine à la première vraie taille
+    if (!innerWidth) { const r = () => { if (innerWidth) { removeEventListener("resize", r); barres(S, cible); } };
+      addEventListener("resize", r); }
+  }
   const grandir = () => { cible.querySelectorAll(".p i").forEach(i => { i.style.left = i.dataset.l + "%"; i.style.width = i.dataset.w + "%"; });
     cible.querySelectorAll(".p s").forEach(e => { e.style.opacity = .9; }); };
   if (ANIME) requestAnimationFrame(() => requestAnimationFrame(grandir)); else grandir();
@@ -486,14 +520,15 @@ function colonnes(S) {
     const L = zone.clientWidth, H = zone.clientHeight;
     if (!L || !H) return;
     svg.innerHTML = ""; svg.setAttribute("viewBox", `0 0 ${L} ${H}`);
-    const m = {g: 44, d: 10, h: 22, b: 40}, nc = S.categories.length + (S.extra ? 1.25 : 0);
+    const etr = L < 560;      // téléphone : libellés inclinés, valeurs au toucher seulement
+    const m = {g: 44, d: 10, h: 22, b: etr ? 62 : 40}, nc = S.categories.length + (S.extra ? 1.25 : 0);
     const pas = (L - m.g - m.d) / nc, lb = Math.min(46, pas * 0.3), y = lin(0, S.ymax, H - m.b, m.h);
     S.ty.forEach(v => { el("line", {x1: m.g, x2: L - m.d, y1: y(v), y2: y(v), class: "grille"}, svg);
       el("text", {x: m.g - 8, y: y(v) + 4, class: "grad", "text-anchor": "end"}, svg, fr(v, 1)); });
     el("text", {x: 12, y: (m.h + H - m.b) / 2, class: "axe-t", "text-anchor": "middle", transform: `rotate(-90 12 ${(m.h + H - m.b) / 2})`}, svg, S.ylabel);
-    const barre = (cx, v, c, d, bulleTxt) => {
+    const barre = (cx, v, c, d, bulleTxt, toujours) => {
       const r = el("rect", {x: cx - lb / 2, width: lb, rx: 3, fill: c, y: y(premier && ANIME ? 0 : v), height: H - m.b - y(premier && ANIME ? 0 : v)}, svg);
-      const t = el("text", {x: cx, y: y(v) - 6, class: "note", "text-anchor": "middle", style: "font-size:11px", opacity: premier && ANIME ? 0 : 1}, svg, fr(v, 2));
+      const t = el("text", {x: cx, y: y(v) - 6, class: "note", "text-anchor": "middle", style: "font-size:11px", opacity: premier && ANIME ? 0 : 1}, svg, etr && !toujours ? "" : fr(v, 2));
       if (premier && ANIME) { r.style.transition = `y .8s cubic-bezier(.2,.7,.2,1) ${d}ms, height .8s cubic-bezier(.2,.7,.2,1) ${d}ms`; t.style.transition = `opacity .4s ${d + 600}ms`;
         requestAnimationFrame(() => requestAnimationFrame(() => { r.style.y = y(v) + "px"; r.style.height = (H - m.b - y(v)) + "px"; t.setAttribute("opacity", 1); })); }
       r.onmousemove = ev => dire(bulleTxt, ev); r.onmouseleave = taire;
@@ -502,14 +537,16 @@ function colonnes(S) {
       const cx = m.g + pas * (i + 0.5);
       S.series.forEach((s, j) => { if (s.v[i] !== null) barre(cx + (j - (S.series.length - 1) / 2) * (lb + 3), s.v[i], s.c, i * 90 + j * 40,
         `<b>${c.long || c.nom}</b><div class="l"><i style="background:${s.c}"></i>${s.nom}<strong>R² ${fr(s.v[i], 3)}</strong></div>`); });
-      el("text", {x: cx, y: H - m.b + 17, class: "grad", "text-anchor": "middle", style: "font-size:12px;fill:var(--texte2)"}, svg, c.nom);
-      if (c.sous) el("text", {x: cx, y: H - m.b + 32, class: "grad", "text-anchor": "middle"}, svg, c.sous);
+      el("text", etr ? {x: cx + 4, y: H - m.b + 14, class: "grad", "text-anchor": "end", transform: `rotate(-40 ${cx + 4} ${H - m.b + 14})`, style: "font-size:10.5px;fill:var(--texte2)"}
+                     : {x: cx, y: H - m.b + 17, class: "grad", "text-anchor": "middle", style: "font-size:12px;fill:var(--texte2)"}, svg, c.nom);
+      if (c.sous && !etr) el("text", {x: cx, y: H - m.b + 32, class: "grad", "text-anchor": "middle"}, svg, c.sous);
     });
     if (S.extra) { const cx = m.g + pas * (S.categories.length + 0.7);
       el("line", {x1: cx - pas * 0.62, x2: cx - pas * 0.62, y1: m.h, y2: H - m.b + 30, class: "tiret"}, svg);
-      barre(cx, S.extra.v, S.extra.c, S.categories.length * 90, `<b>${S.extra.long}</b><div class="l"><i style="background:${S.extra.c}"></i>${S.extra.nom}<strong>R² ${fr(S.extra.v, 3)}</strong></div>`);
-      el("text", {x: cx, y: H - m.b + 17, class: "grad", "text-anchor": "middle", style: "font-size:12px;fill:var(--texte2)"}, svg, S.extra.etiquette);
-      if (S.extra.sous) el("text", {x: cx, y: H - m.b + 32, class: "grad", "text-anchor": "middle"}, svg, S.extra.sous); }
+      barre(cx, S.extra.v, S.extra.c, S.categories.length * 90, `<b>${S.extra.long}</b><div class="l"><i style="background:${S.extra.c}"></i>${S.extra.nom}<strong>R² ${fr(S.extra.v, 3)}</strong></div>`, true);
+      el("text", etr ? {x: cx + 4, y: H - m.b + 14, class: "grad", "text-anchor": "end", transform: `rotate(-40 ${cx + 4} ${H - m.b + 14})`, style: "font-size:10.5px;fill:var(--texte2)"}
+                     : {x: cx, y: H - m.b + 17, class: "grad", "text-anchor": "middle", style: "font-size:12px;fill:var(--texte2)"}, svg, S.extra.etiquette);
+      if (S.extra.sous && !etr) el("text", {x: cx, y: H - m.b + 32, class: "grad", "text-anchor": "middle"}, svg, S.extra.sous); }
     el("line", {x1: m.g, x2: L - m.d, y1: H - m.b, y2: H - m.b, class: "base"}, svg);
     premier = false;
   };
@@ -542,6 +579,9 @@ function compose(S) {
   zone.innerHTML = `<div class="compo${S.egal ? " egal" : ""}" style="grid-template-columns:${S.largeurs}">` + S.colonnes.map((col, i) =>
     `<div>${col.map((b, j) => `<div class="bloc">${b.entete ? `<p class="grp-t">${b.entete}</p>` : ""}<div id="b${i}_${j}"></div></div>`).join("")}</div>`).join("") + `</div>`;
   S.colonnes.forEach((col, i) => col.forEach((b, j) => ({barres, parts, tuiles})[b.type](b, $(`b${i}_${j}`))));
+  // dessiné caché (onglet inactif) : libellés recalculés à la première vraie taille
+  if (!innerWidth) { const r = () => { if (innerWidth) { removeEventListener("resize", r); compose(S); } };
+    addEventListener("resize", r); }
 }
 
 // ═══ Shapley sur trois blocs (1.4) : l'ordre choisi, les six ordres, la moyenne ═
@@ -638,6 +678,14 @@ if (SPEC.type === "histo") SPEC.bulle = b => SPEC.fmt === "pct"
 redessiner();
 let tR = null;
 window.addEventListener("resize", () => { clearTimeout(tR); tR = setTimeout(redessiner, 120); });
+// Filet de sécurité (Safari iOS) : un iframe affiché après avoir été caché
+// ne reçoit pas toujours « resize » ; on surveille aussi la taille réelle.
+(() => { let dim = innerWidth + "x" + innerHeight;
+  if (window.ResizeObserver) new ResizeObserver(() => {
+    const d = innerWidth + "x" + innerHeight;
+    if (d !== dim) { dim = d; window.dispatchEvent(new Event("resize")); }
+  }).observe(document.documentElement); })();
+
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(redessiner);
 // Flèches du clavier : pas à pas dans le graphique s'il a des étapes, sinon la
 // page change de scène (design « Soutenance »).

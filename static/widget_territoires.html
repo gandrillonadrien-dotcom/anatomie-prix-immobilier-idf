@@ -116,10 +116,10 @@ body.e1 .t .d.m, body:not(.e1) .t .d.c { display:none; }
 #bulle .ch strong { color:var(--texte); font-weight:600; }
 @media (max-width:1000px) { #legende { column-gap:12px; } .t .n { font-size:11.5px; } #pas button { padding:0 8px; } #titre .suite { font-size:13px; } }
 @media (max-width:600px) {
-  #scene { grid-template-columns:minmax(0, 1fr); grid-template-rows:290px minmax(0, 1fr); }
+  #scene { grid-template-columns:minmax(0, 1fr); grid-template-rows:270px minmax(0, 1fr); }
   #droite { padding:6px 14px 10px; }
-  #legende { grid-template-columns:minmax(0, 1fr); }
-  #note { display:none; } }
+  #legende { grid-template-columns:minmax(0, 1fr); grid-template-rows:none; grid-auto-flow:row; }
+  #note, #etape { display:none; } #pas { margin-left:0; } }
 @media (prefers-reduced-motion:reduce) { * { animation:none !important; transition:none !important; } }
 </style>
 </head>
@@ -383,6 +383,14 @@ document.addEventListener("keydown", e => {
 });
 let tRedim = null;
 window.addEventListener("resize", () => { clearTimeout(tRedim); tRedim = setTimeout(dessinerPrix, 120); });
+// Filet de sécurité (Safari iOS) : un iframe affiché après avoir été caché
+// ne reçoit pas toujours « resize » ; on surveille aussi la taille réelle.
+(() => { let dim = innerWidth + "x" + innerHeight;
+  if (window.ResizeObserver) new ResizeObserver(() => {
+    const d = innerWidth + "x" + innerHeight;
+    if (d !== dim) { dim = d; window.dispatchEvent(new Event("resize")); }
+  }).observe(document.documentElement); })();
+
 aller(k);
 requestAnimationFrame(() => { dessinerPrix(); aller(k); });
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(dessinerPrix);

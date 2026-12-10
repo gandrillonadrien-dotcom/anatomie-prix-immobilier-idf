@@ -12,7 +12,8 @@ Projet capstone de l'Executive Certificate IA-03 (CentraleSupélec), par Adrien 
 |---|---|
 | **1 · Le marché** | 448 405 lignes DVF 2025 nettoyées en 119 050 ventes (carte animée de l'entonnoir), gradient boosting, R² sur ventes jamais vues, partage de Shapley entre trois blocs, importance des variables, typologie des territoires (k-means) |
 | **2 · Estimer un bien** | Une adresse et une surface : un prix, une fourchette mesurée sur des ventes réelles et la décomposition en euros par bloc ; le modèle à l'épreuve sur de vraies ventes |
-| **3 · Et après ?** | Résumé de l'extension annonces et de l'assistant Bob, enseignements, limites et suites |
+| **3 · Ce que DVF ne voit pas** | 4 633 annonces immobilières de Paris : ce que le texte (CamemBERT) et les photos (ResNet-50, CLIP) ajoutent au prix, l'effet d'une trentaine d'informations lisibles (« à rénover », vue, étage…), gradient boosting contre réseau de neurones, détecteur de bonnes affaires |
+| **4 · Bob · et après ?** | L'assistant conversationnel de pricing (API Claude), enseignements, limites et suites |
 
 ## Le résultat en une phrase
 
@@ -27,11 +28,7 @@ Projet capstone de l'Executive Certificate IA-03 (CentraleSupélec), par Adrien 
 
 ## Version en ligne et version locale
 
-La version en ligne ne contient que la partie DVF. Le projet complet comprend aussi :
-- l'analyse de **4 633 annonces SeLoger de Paris** (texte avec CamemBERT, photos avec ResNet-50 et CLIP, perceptron multicouche) ;
-- **Bob**, un assistant conversationnel de pricing (API Claude).
-
-Ces parties tournent en local seulement : les annonces et leurs photos, collectées pour un usage académique, ne sont pas republiées.
+La version en ligne montre toute l'analyse. Pour les annonces, elle ne contient que des résultats agrégés (`data/resultats_annonces.db`) : aucune URL, aucun texte ni photo d'annonce, aucune position ; identifiants renumérotés, prix arrondis. L'explorateur d'annonces et l'assistant **Bob** (qui demande une clé API) tournent dans la version locale.
 
 ## Toujours disponible
 
@@ -46,7 +43,7 @@ pip install -r requirements.txt
 streamlit run app_v3.py
 ```
 
-La base `data/dvf.db` fournie est allégée : uniquement les tables lues par l'application, sans adresse ni identifiant de parcelle. Pour la reconstruire depuis les sources : `pipeline/telecharger_dvf.py`, `charger_dvf.py`, `enrichir.py`, `entrainer.py`, `segmenter.py`, `comparer_modeles.py`.
+La base DVF est fournie compressée (`data/dvf.db.gz`) et se décompresse au premier lancement. Elle est allégée : uniquement les tables lues par l'application, sans adresse ni identifiant de parcelle. Pour la reconstruire depuis les sources : `pipeline/telecharger_dvf.py`, `charger_dvf.py`, `enrichir.py`, `entrainer.py`, `segmenter.py`, `comparer_modeles.py`.
 
 ## Sources des données
 

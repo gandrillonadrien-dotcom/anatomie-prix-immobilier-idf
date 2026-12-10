@@ -13,3 +13,6 @@ data/sources/
 annonces/
 _archives/
 *.zip
+
+# La base est versionnée compressée (data/dvf.db.gz)
+data/dvf.db
