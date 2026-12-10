@@ -4,7 +4,7 @@
 
 Projet capstone de l'Executive Certificate IA-03 (CentraleSupélec), par Adrien Gandrillon. La présentation se fait directement dans l'application, sans diapositives.
 
-**Démo en ligne :** _lien Streamlit à ajouter_
+**Démo en ligne : [anatomie-prix-idf.streamlit.app](https://anatomie-prix-idf.streamlit.app/)** (ordinateur ou téléphone)
 
 ## Ce que fait l'application
 
@@ -28,7 +28,7 @@ Projet capstone de l'Executive Certificate IA-03 (CentraleSupélec), par Adrien 
 
 ## Version en ligne et version locale
 
-La version en ligne montre toute l'analyse. Pour les annonces, elle ne contient que des résultats agrégés (`data/resultats_annonces.db`) : aucune URL, aucun texte ni photo d'annonce, aucune position ; identifiants renumérotés, prix arrondis. L'explorateur d'annonces et l'assistant **Bob** (qui demande une clé API) tournent dans la version locale.
+La version en ligne montre toute l'analyse. Pour les annonces, elle ne contient que des résultats agrégés (`data/resultats_annonces.db`) : aucune URL, aucun texte ni photo d'annonce, aucune position ; identifiants renumérotés, prix arrondis. L'explorateur d'annonces et la conversation avec l'assistant **Bob** (qui demande une clé API) tournent dans la version locale ; en ligne, l'onglet 4 garde le pricer des annonces (la fiche du bien).
 
 ## Toujours disponible
 

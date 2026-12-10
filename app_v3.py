@@ -2840,6 +2840,14 @@ def zone_conversation(pricer):
                 except Exception:
                     st.rerun()
         fil = st.container(height=520, border=False)
+        if EN_LIGNE:
+            fil.info(
+                "**Bob n'est pas opérationnel dans la version en ligne** : il converse "
+                "grâce à l'API Claude, branchée seulement dans la version locale du projet. "
+                "Le pricer, lui, fonctionne : remplis la fiche à droite (adresse, surface, "
+                "étage, état…) pour obtenir un prix, une fourchette et ce qui le fait "
+                "monter ou baisser 😊", icon=":material/info:")
+            return
         if client is None:
             fil.info(
                 "Bob a besoin d'une clé API Claude (" + raison + "). Mets-la "
@@ -2922,7 +2930,7 @@ def zone_fiche(pricer):
                 cols[i % 4].selectbox(CHAMPS_BOOL[k], OUI_NON, key=p + k)
             cols[3].number_input("Extérieur (m²)", min_value=0.0, step=1.0, value=None,
                                  key=p + "surface_exterieure")
-        st.text_area("Description (facultatif — lue par CamemBERT)", key=p + "description",
+        st.text_area("Description (lue par CamemBERT en version locale ; ignorée en ligne)" if EN_LIGNE else "Description (facultatif — lue par CamemBERT)", key=p + "description",
                      height=90, placeholder="ex. Entièrement rénové en 2025, très lumineux, "
                      "parquet et moulures, vue dégagée sur les toits…")
         if reference_photos() is not None:
@@ -4403,8 +4411,9 @@ def onglet_suite_en_ligne():
     intro_onglet(4, "Bob, l'assistant de pricing, et après ?",
                  "Un agent conversationnel (API Claude) pose les questions, remplit la fiche "
                  "et appelle le modèle des annonces : il ne calcule aucun prix lui-même. "
-                 "Environ 0,003 $ par estimation. Il tourne dans la version locale du "
-                 "projet, qui demande une clé API.", visuel_bob())
+                 "Environ 0,003 $ par estimation. En ligne, Bob est en pause (il demande une "
+                 "clé API) mais le pricer de la fiche fonctionne.", visuel_bob())
+    onglet_assistant()
     fin_projet()
 
 

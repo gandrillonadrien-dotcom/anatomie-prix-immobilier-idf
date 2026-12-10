@@ -6,11 +6,13 @@ venv/
 __pycache__/
 *.pyc
 
-# Données non publiées : annonces SeLoger, photos, fichiers bruts
+# Données non publiées : annonces, photos, fichiers bruts
 data/annonces/
 data/brut/
 data/sources/
-annonces/
+# code des annonces : seul le pricer est publié
+annonces/*
+!annonces/pricer_annonces.py
 _archives/
 *.zip
 
