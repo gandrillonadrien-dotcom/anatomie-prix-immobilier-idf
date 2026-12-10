@@ -3036,6 +3036,17 @@ def onglet_assistant():
 # ---------------------------------------------------------------------------
 # La soutenance se fait dans l'application, sans diapositives : on lit les
 # onglets de gauche à droite. Chaque onglet s'ouvre sur un message clé.
+# Encadrés info / avertissement : couleurs fixées par l'appli, pour qu'ils restent
+# lisibles quel que soit le thème Streamlit du visiteur (clair, sombre, système)
+CSS_ALERTES = f"""<style>
+[data-testid="stAlert"] [data-testid="stAlertContainer"] {{
+  background:linear-gradient({rgba(BLEU2 if S["sombre"] else BLEU, .16)},
+    {rgba(BLEU2 if S["sombre"] else BLEU, .16)}), {CARTE2} !important;
+  border:1px solid {rgba(BLEU2 if S["sombre"] else BLEU, .35)}; border-radius:{RAYON}px; }}
+[data-testid="stAlert"] [data-testid="stAlertContainer"] *,
+[data-testid="stAlert"] [data-testid="stMarkdownContainer"] p {{ color:{TEXTE} !important; }}
+</style>"""
+
 CSS_RECIT = f"""
 <style>
 .mc {{ display:flex; gap:12px; align-items:flex-start; margin:2px 0 14px;
@@ -4676,7 +4687,7 @@ CSS_MOBILE = """<style>
 st.set_page_config(page_title="L'anatomie du prix immobilier — IDF", layout="wide",
                    initial_sidebar_state="collapsed")
 with st.container(key="styles"):
-    st.markdown(CSS + CSS_RECIT + CSS_VISUELS + CSS_SCENES + CSS_MOBILE,
+    st.markdown(CSS + CSS_RECIT + CSS_VISUELS + CSS_SCENES + CSS_MOBILE + CSS_ALERTES,
                 unsafe_allow_html=True)
 if MODE_SCENES:
     activer_plein_ecran()

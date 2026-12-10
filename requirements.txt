@@ -1,7 +1,7 @@
 # Version en ligne (partie DVF) — Streamlit Community Cloud
 # scikit-learn est figé : les modèles .joblib ont été entraînés avec cette version.
 scikit-learn==1.9.1
-streamlit>=1.66
+streamlit==1.67.0   # version testée : une version plus récente change l'affichage
 pandas>=2.0
 numpy>=1.24
 pyarrow>=14.0
